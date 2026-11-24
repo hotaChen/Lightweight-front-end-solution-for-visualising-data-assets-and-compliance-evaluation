@@ -41,6 +41,18 @@ npm run dev        # 终端 2：启动前端（/api 代理到 8787）
 
 > `npm run dev` 需先启动数据 API，否则页面停在「数据加载失败」；快速演示请用 `npm run dev:mock`。
 
+### DeepSeek 对话 Agent（Harness）
+
+对话式分类通过 DeepSeek Harness 官方 SDK（`@deepseek-ai/dsh-sdk-client` `0.2.2-rc.5`）运行。专用 `sdk-minimal` Profile 注册 `classify_field` 工具并调用现有 RAG `POST /api/classify`；Shell、终端和文件类工具已禁用。项目要求 Node.js 24.9 或更新版本；项目依赖提供 Node 24.11.1。现有单字段、批量和结果接口保持不变。API Key 放在项目根目录 `.env` 的 `DEEPSEEK_API_KEY` 项，切勿提交 `.env` 文件或使用 `VITE_` 前缀。
+
+```bash
+# 将真实密钥填入根目录 .env 的 DEEPSEEK_API_KEY=
+npm run api       # 自动加载 .env；Agent 端点：POST http://localhost:8787/api/agent/chat
+npm run dev       # 前端开发服务
+```
+
+Agent 请求体为 `{ "messages": [{ "role": "user", "content": "..." }] }`，响应为 `{ "message": "...", "result": 分类结果或 null, "engine": "deepseek-harness-sdk" }`。每次请求由 SDK 启动独立 Harness 子进程并在完成后清理。`npm run test:agent` 使用本地模拟模型和 RAG 服务验证 Harness → 分类工具 → RAG 全链路，无需真实 API Key。生产部署时 Node 服务需能访问 DeepSeek 和 RAG 服务。未配置 `DEEPSEEK_API_KEY` 时 Agent 返回 HTTP 503，原有 RAG 接口仍可使用。
+
 ## 项目结构
 
 ```
@@ -466,3 +478,15 @@ VITE_RAG_API_BASE_URL=/rag-api
 ```
 
 现有数据资产接口仍使用 `/api`，两套代理互不影响。
+
+## 分类评测工作台
+
+访问 `/evaluation`，或通过侧边栏的“分类评测工作台”进入。页面不依赖 SQLite 资产接口；运行评测仍需启动真实 RAG 后端，代理配置与 `/rag` 相同。Mock 模式不会模拟分类结果。
+
+- 内置 12 个人工合成边界样本，覆盖同名异义、上下文识别、复合信息、空值、聚合、信息不足和语义冲突。
+- 每个样本分别以“仅字段名”和“完整业务上下文”调用 `POST /api/classify`，全选共 24 次串行请求。
+- 支持样本选择、5～180 秒请求超时、停止请求、逐条理由查看、判断变化筛选，以及 JSON / Markdown 报告导出。
+- 展示成功/失败/取消数量、个人信息属性测试假设一致率、有依据数量、待复核数量及成功请求平均耗时；不将变化等同于改进。
+- 报告记录样本版本、开始与结束时间、人工填写的模型/知识库版本和逐条结果。导出不含样例、模型理由正文和知识片段；页面结果不自动持久化，离开前请导出。
+
+样本预期属于未独立审核的测试假设，不是正式分类标准，不用于宣称真实业务准确率或预设敏感等级。演示步骤、统计口径与限制见 `docs/10_分类评测工作台与周二汇报说明.md`。

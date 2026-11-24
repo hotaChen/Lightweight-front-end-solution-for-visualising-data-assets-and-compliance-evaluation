@@ -141,6 +141,17 @@ export function classifyField(profile: FieldProfile, signal?: AbortSignal) {
   return ragRequest<ClassifyResponse>('/classify', { method: 'POST', body: profile, signal })
 }
 
+export interface AgentMessage { role: 'user' | 'assistant'; content: string }
+export interface AgentChatResponse {
+  message: string
+  result?: ClassificationResult | null
+  query?: { rows: ClassificationResultRow[]; total: number; returned: number; truncated: boolean; by_level: Record<string, number>; by_category: Record<string, number>; by_review: Record<string, number>; by_table: Record<string, number>; filters: Record<string, string> } | null
+}
+
+export function agentChat(messages: AgentMessage[], signal?: AbortSignal) {
+  return platformRequest<AgentChatResponse>('/agent/chat', { method: 'POST', body: { messages }, signal })
+}
+
 export function runPipeline(payload: PipelineRequest, signal?: AbortSignal) {
   return ragRequest<PipelineSummary>('/pipeline/run', { method: 'POST', body: payload, signal })
 }
@@ -192,6 +203,23 @@ async function ragRequest<T>(path: string, options: RequestOptions = {}): Promis
     throw new RagApiError('无法连接 RAG 服务，请确认后端已启动并检查代理配置')
   }
 
+  const payload = await readPayload(response)
+  if (!response.ok) throw new RagApiError(errorMessage(payload, response.status), response.status)
+  return payload as T
+}
+
+async function platformRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      method: options.method || 'GET',
+      headers: options.body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body), signal: options.signal,
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new RagApiError('无法连接 Agent 服务，请确认数据 API 已启动')
+  }
   const payload = await readPayload(response)
   if (!response.ok) throw new RagApiError(errorMessage(payload, response.status), response.status)
   return payload as T

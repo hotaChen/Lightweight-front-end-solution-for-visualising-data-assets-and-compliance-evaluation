@@ -7,6 +7,12 @@ const router = createRouter({
   routes: [
     {
       path: '/',
+      name: 'assistant',
+      component: () => import('@/pages/RagPage.vue'),
+      meta: { title: '分类分级助手', requiresPlatformData: false },
+    },
+    {
+      path: '/overview',
       name: 'overview',
       component: () => import('@/pages/OverviewPage.vue'),
       meta: { title: '数据资产总览' },
@@ -45,7 +51,13 @@ const router = createRouter({
       path: '/rag',
       name: 'rag',
       component: () => import('@/pages/RagPage.vue'),
-      meta: { title: 'RAG 智能分类', requiresPlatformData: false },
+      meta: { title: '分类分级助手', requiresPlatformData: false },
+    },
+    {
+      path: '/evaluation',
+      name: 'evaluation',
+      component: () => import('@/pages/EvaluationPage.vue'),
+      meta: { title: '分类评测工作台', requiresPlatformData: false },
     },
     {
       path: '/403',

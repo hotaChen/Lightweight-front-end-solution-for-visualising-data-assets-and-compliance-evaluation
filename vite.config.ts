@@ -38,7 +38,7 @@ export default defineConfig(({ mode }) => {
     plugins: [vue(), ...(enableMockApi ? [mockPlatformApi()] : [])],
     server: {
       proxy: {
-        ...(!enableMockApi ? { '/api': 'http://localhost:8787' } : {}),
+        '/api': 'http://localhost:8787',
         '/rag-api': {
           target: env.VITE_RAG_PROXY_TARGET || 'http://127.0.0.1:8000',
           changeOrigin: true,

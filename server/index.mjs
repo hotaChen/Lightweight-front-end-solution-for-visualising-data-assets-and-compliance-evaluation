@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { initializeDatabase, queryRows } from './db.mjs'
+import { runAgentChat } from './agent.mjs'
 
 const port = Number(process.env.API_PORT || 8787)
 
@@ -10,6 +11,15 @@ function sendJson(response, status, payload) {
     'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*',
   })
   response.end(JSON.stringify(payload))
+}
+
+async function readJson(request) {
+  let body = ''
+  for await (const chunk of request) {
+    body += chunk
+    if (body.length > 64 * 1024) throw Object.assign(new Error('请求内容过大'), { status: 413 })
+  }
+  try { return JSON.parse(body || '{}') } catch { throw Object.assign(new Error('请求内容不是有效 JSON'), { status: 400 }) }
 }
 
 async function platformSnapshot() {
@@ -45,9 +55,18 @@ async function platformSnapshot() {
 }
 
 const server = createServer(async (request, response) => {
-  if (request.method === 'OPTIONS') { response.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' }); response.end(); return }
+  if (request.method === 'OPTIONS') { response.writeHead(204, { 'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Accept' }); response.end(); return }
   if (request.method === 'GET' && new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`).pathname === '/api/platform') {
     try { sendJson(response, 200, await platformSnapshot()) } catch (error) { sendJson(response, 500, { message: error instanceof Error ? error.message : '数据库查询失败' }) }
+    return
+  }
+  if (request.method === 'POST' && new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`).pathname === '/api/agent/chat') {
+    try {
+      const payload = await runAgentChat(await readJson(request))
+      sendJson(response, 200, payload)
+    } catch (error) {
+      sendJson(response, error.status || 502, { message: error instanceof Error ? error.message : 'Agent 请求失败' })
+    }
     return
   }
   sendJson(response, 404, { message: 'Not Found' })

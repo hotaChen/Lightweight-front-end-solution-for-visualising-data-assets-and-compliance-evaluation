@@ -48,9 +48,25 @@ import AppShell from '@/components/AppShell.vue'
 
 const pages = [
   {
+    code: 'F0',
+    name: '分类分级对话',
+    href: '/',
+    level: 'P0',
+    desc: '以自然语言发起字段分类分级，并在对话中查看结果与依据',
+    iconPath: '<path d="M4 5h16v12H9l-5 4zM8 9h8M8 13h5"/>',
+  },
+  {
+    code: 'F6',
+    name: '分类评测工作台',
+    href: '/evaluation',
+    level: 'P1',
+    desc: '12 个合成边界样本，上下文对照评测、差异分析及报告导出',
+    iconPath: '<path d="M9 3h6v4H9zM9 5H5v16h14V5h-4M8 12h8M8 16h5"/>',
+  },
+  {
     code: 'F1',
     name: '数据总览',
-    href: '/',
+    href: '/overview',
     level: 'P0',
     desc: '资产概览与风险概览双视图，集中观察平台态势',
     iconPath: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>',

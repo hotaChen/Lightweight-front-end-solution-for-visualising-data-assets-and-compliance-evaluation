@@ -1,5 +1,5 @@
 <template>
-  <AppShell :breadcrumbs="[{ label: 'RAG 智能分类' }]">
+  <AppShell :breadcrumbs="[{ label: '分类分级助手' }]">
     <template #actions>
       <div :class="['health-chip', `health-chip--${healthState}`]">
         <span class="health-dot" />
@@ -8,27 +8,33 @@
     </template>
 
     <div class="rag-page">
-      <section class="hero-card">
-        <div>
-          <div class="eyebrow">RAG · 数据分类分级</div>
-          <h1>智能识别数据敏感等级</h1>
-          <p>结合字段画像、样例数据与冻结知识库，为字段生成分类、分级、判定理由及法规依据。</p>
-        </div>
-        <div class="hero-meta">
-          <div><span>知识库</span><strong>{{ runDetail?.knowledge_base_version || 'b-rebuild-20260917' }}</strong></div>
-          <div><span>检索策略</span><strong>Top-3 语义检索</strong></div>
-          <div><span>判定路径</span><strong>RAG + 结构化 LLM</strong></div>
-        </div>
-      </section>
+      <header class="workspace-title"><div><span class="eyebrow">数据治理 / 分类分级</span><h1>分类分级工作台</h1><p>描述字段或直接查询已保存的全库分类结果</p></div><span class="workspace-kb">知识库 {{ runDetail?.knowledge_base_version || 'b-rebuild-20260917' }}</span></header>
 
-      <nav class="mode-tabs" aria-label="RAG 功能切换">
+      <nav class="mode-tabs" aria-label="分类分级功能">
         <button v-for="item in modes" :key="item.key" :class="['mode-tab', { active: activeMode === item.key }]" type="button" @click="activeMode = item.key">
           <component :is="item.icon" />
           <span><strong>{{ item.title }}</strong><small>{{ item.description }}</small></span>
         </button>
       </nav>
 
-      <section v-if="activeMode === 'single'" class="workspace-grid">
+      <section v-if="activeMode === 'chat'" class="chat-workspace panel">
+        <header class="chat-header"><div class="chat-agent"><span class="agent-mark">AI</span><div><h2>分类分级助手</h2><p><i class="agent-status" />{{ healthState === 'online' ? '在线 · 可分类字段并查询已保存的全库结果' : '可以询问分类结果，也可以描述一个字段' }}</p></div></div><button class="button button--ghost" type="button" :disabled="chatLoading" @click="clearChat"><span class="plus-mark">＋</span> 新对话</button></header>
+        <div ref="chatScroll" class="chat-messages" aria-live="polite">
+          <article v-for="(message, index) in chatMessages" :key="index" :class="['chat-message', `chat-message--${message.role}`]">
+            <div class="chat-avatar">{{ message.role === 'assistant' ? 'AI' : '我' }}</div>
+            <div class="chat-bubble"><p>{{ message.text }}</p>
+              <div v-if="message.result" class="chat-result"><div class="chat-result-top"><strong>{{ message.result.category }} · {{ message.result.subcategory || '未细分' }}</strong><span :class="['level-badge', levelClass(message.result.level)]">{{ levelText(message.result.level) }}</span></div><p>{{ message.result.reason }}</p><small>置信度 {{ percent(message.result.confidence) }} · {{ message.result.need_review ? '建议人工复核' : '无需复核' }}</small><div v-for="(evidence, evidenceIndex) in message.result.evidence" :key="evidence.chunk_id || evidenceIndex" class="chat-evidence"><strong>{{ evidence.source }}</strong><span>{{ evidence.content }}</span></div></div>
+              <div v-if="message.query" class="chat-result chat-query"><div class="chat-result-top"><strong>已存分类记录：{{ message.query.total }} 条</strong><small v-if="message.query.truncated">统计达到安全上限，可能未覆盖全部记录</small></div><p>按等级：{{ Object.entries(message.query.by_level).map(([key, value]) => `${key} ${value}`).join(' · ') || '暂无记录' }}</p><p>待复核：{{ message.query.by_review['true'] || 0 }} 条</p><div class="chat-query-table"><div class="chat-query-row chat-query-row--head"><span>库表 / 字段</span><span>类别</span><span>等级</span><span>复核</span></div><div v-for="row in message.query.rows.slice(0, 12)" :key="row.result_id" class="chat-query-row"><span>{{ row.database_name }}.{{ row.table_name }}.{{ row.column_name }}</span><span>{{ row.category }}</span><span :class="['level-badge', levelClass(row.level)]">{{ levelText(row.level) }}</span><span>{{ row.need_review ? '待复核' : '否' }}</span></div></div><small v-if="message.query.returned > 12">卡片展示前 12 条记录，完整汇总已由助手在文字回复中说明。</small><small class="chat-query-note">记录仅涵盖已完成并持久化分类的字段，不代表数据库全部字段。</small></div>
+            </div>
+          </article>
+          <div v-if="chatLoading" class="chat-thinking"><span class="spinner spinner--dark" />Harness Agent 正在处理对话…</div>
+        </div>
+        <div class="chat-suggestions"><span>快速开始</span><button type="button" @click="useChatSuggestion('请概览整个数据库已完成的分类分级情况，统计各等级数量、待复核数量和分类覆盖表。')">⌕ 全库分类概览</button><button type="button" @click="useChatSuggestion('查询所有待人工复核的分类结果，并按数据表汇总。')">◇ 待复核结果</button><button type="button" @click="useChatSuggestion('请判断 customer.mobile，手机号字段，varchar(20)，来自客户中心，用于联系客户。')">＋ 分类一个字段</button></div>
+        <form class="chat-composer" @submit.prevent="sendChatMessage"><textarea v-model="chatInput" rows="3" maxlength="2000" placeholder="输入问题：查询全库分类情况，或描述一个需要分类的字段…" :disabled="chatLoading" @keydown.enter.exact.prevent="sendChatMessage" /><div class="composer-toolbar"><span>Enter 发送 <i /> Shift + Enter 换行</span><button class="send-button" type="submit" :disabled="chatLoading || !chatInput.trim()"><span>{{ chatLoading ? '处理中…' : '发送' }}</span><b aria-hidden="true">↑</b></button></div></form>
+        <p class="chat-footnote">分类结果仅供辅助判断；查询统计基于已保存记录。请勿输入未脱敏的真实个人信息。</p>
+      </section>
+
+      <section v-else-if="activeMode === 'single'" class="workspace-grid">
         <form class="panel form-panel" @submit.prevent="submitSingle">
           <div class="panel-heading">
             <div><span class="step">01</span><h2>字段画像</h2></div>
@@ -242,6 +248,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import {
   classifyField,
+  agentChat,
   getRagHealth,
   getResultEvidence,
   getResults,
@@ -257,12 +264,12 @@ import {
   type SourceTableMetadata,
 } from '@/api/rag'
 
-type Mode = 'single' | 'batch' | 'results'
+type Mode = 'chat' | 'single' | 'batch' | 'results'
 type HealthState = 'checking' | 'online' | 'offline'
 
 const route = useRoute()
 const router = useRouter()
-const activeMode = ref<Mode>('single')
+const activeMode = ref<Mode>('chat')
 const healthState = ref<HealthState>('checking')
 const singleLoading = ref(false)
 const singleError = ref('')
@@ -285,6 +292,10 @@ const selectedResult = ref<ClassificationResultRow | null>(null)
 const persistedEvidence = ref<ClassificationEvidenceRow[]>([])
 const evidenceLoading = ref(false)
 const evidenceError = ref('')
+const chatInput = ref('')
+const chatLoading = ref(false)
+const chatScroll = ref<HTMLElement>()
+const chatMessages = ref<{ role: 'assistant' | 'user'; text: string; result?: ClassificationResult; query?: NonNullable<Awaited<ReturnType<typeof agentChat>>['query']> }[]>([{ role: 'assistant', text: '你好，我可以为新字段分类分级，也可以查询已保存的数据库分类结果。你可以问“当前有哪些待复核字段？”或“统计各等级数量”。' }])
 
 const singleForm = reactive({ field_name: '', field_cn: '', data_type: 'unknown', business_domain: 'general', source_system: 'manual', table_name: 'manual', field_comment: '', sample_values: '' })
 const pipelineForm = reactive({ sample_limit: 3, continue_on_error: true })
@@ -298,10 +309,31 @@ const demoSourceTables: SourceTableMetadata[] = [
 ]
 
 const modes = [
+  { key: 'chat' as const, title: '对话式分类', description: '像聊天一样补充信息并调用分类 Agent', icon: () => h('svg', { viewBox: '0 0 24 24', innerHTML: '<path d="M4 5h16v12H9l-5 4zM8 9h8M8 13h5"/>' }) },
   { key: 'single' as const, title: '单字段分类', description: '即时识别并查看检索依据', icon: () => h('svg', { viewBox: '0 0 24 24', innerHTML: '<path d="M4 4h16v16H4zM8 9h8M8 13h5"/>' }) },
   { key: 'batch' as const, title: '数据库批量分类', description: '扫描 A 库并持久化结果', icon: () => h('svg', { viewBox: '0 0 24 24', innerHTML: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/>' }) },
   { key: 'results' as const, title: '任务结果', description: '筛选结果与查看法规依据', icon: () => h('svg', { viewBox: '0 0 24 24', innerHTML: '<path d="M5 3h14v18H5zM8 8h8M8 12h8M8 16h5"/>' }) },
 ]
+
+function useChatSuggestion(value: string) { chatInput.value = value }
+
+function clearChat() {
+  chatMessages.value = [{ role: 'assistant', text: '你好，我可以为新字段分类分级，也可以查询已保存的数据库分类结果。你可以问“当前有哪些待复核字段？”或“统计各等级数量”。' }]
+}
+
+async function sendChatMessage() {
+  const text = chatInput.value.trim()
+  if (!text || chatLoading.value) return
+  chatInput.value = ''
+  chatMessages.value.push({ role: 'user', text })
+  chatLoading.value = true
+  try {
+    const history = chatMessages.value.slice(1).map(message => ({ role: message.role, content: message.text }))
+    const response = await agentChat(history)
+    chatMessages.value.push({ role: 'assistant', text: response.message, result: response.result || undefined, query: response.query || undefined })
+  } catch (error) { chatMessages.value.push({ role: 'assistant', text: `Agent 暂不可用：${messageOf(error)}` }) }
+  finally { chatLoading.value = false; requestAnimationFrame(() => chatScroll.value?.scrollTo({ top: chatScroll.value.scrollHeight, behavior: 'smooth' })) }
+}
 
 const healthLabel = computed(() => ({ checking: '服务检查中', online: 'RAG 服务在线', offline: 'RAG 服务离线' })[healthState.value])
 const availableTables = computed(() => sourceTables.value.length ? sourceTables.value : demoSourceTables)
@@ -513,6 +545,11 @@ function messageOf(error: unknown) {
 </script>
 
 <style scoped>
+.chat-workspace { display: flex; min-height: 620px; flex-direction: column; padding: 1.25rem; }
+.chat-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border); }
+.chat-header > div { display: flex; align-items: center; gap: .7rem; }.chat-header h2 { font-size: .95rem; font-weight: 650; }.chat-header p { margin-top: .2rem; color: #64748b; font-size: .68rem; }
+.chat-messages { display: flex; overflow-y: auto; min-height: 320px; max-height: 55vh; flex: 1; flex-direction: column; gap: 1rem; padding: 1.2rem .25rem; }
+.chat-query-table { overflow-x: auto; margin-top: .6rem; }.chat-query-row { display: grid; min-width: 540px; grid-template-columns: 2.2fr 1.2fr .7fr .7fr; align-items: center; gap: .5rem; padding: .4rem .25rem; border-top: 1px solid var(--border); font-size: .65rem; }.chat-query-row--head { color: #64748b; font-weight: 600; }.chat-query-note { color: #b45309 !important; }
 .rag-page { display: flex; flex-direction: column; gap: 1rem; max-width: 1500px; margin: 0 auto; }
 .hero-card { position: relative; overflow: hidden; display: flex; justify-content: space-between; gap: 2rem; padding: 1.75rem 2rem; border: 1px solid #bfdbfe; border-radius: 0.75rem; background: linear-gradient(125deg, #eff6ff 0%, #fff 56%, #eef2ff 100%); }
 .hero-card::after { content: ''; position: absolute; width: 280px; height: 280px; right: -90px; top: -170px; border-radius: 50%; background: rgba(59,130,246,.09); box-shadow: 0 0 0 35px rgba(99,102,241,.04); }
@@ -542,5 +579,10 @@ function messageOf(error: unknown) {
 .input-action .load-button { display: inline-flex; width: 4rem; min-width: 4rem; height: 2.35rem; flex: 0 0 4rem; align-items: center; justify-content: center; padding: 0; writing-mode: horizontal-tb; }
 .input-action .load-button span { display: inline-block; white-space: nowrap; writing-mode: horizontal-tb; }
 @media (max-width: 1100px) { .hero-card { flex-direction: column; }.hero-meta { width: 100%; min-width: 0; }.workspace-grid,.workspace-grid--batch { grid-template-columns: 1fr; }.empty-state { min-height: 300px; } }
-@media (max-width: 760px) { .hero-card { padding: 1.25rem; }.hero-meta { grid-template-columns: 1fr; }.hero-meta div { border-top: 1px solid #e2e8f0; border-left: 0; }.hero-meta div:first-child { border-top: 0; }.mode-tabs { grid-template-columns: 1fr; }.form-grid,.filter-row { grid-template-columns: 1fr; }.field--wide { grid-column: auto; }.result-summary,.metric-grid,.result-metrics,.run-details { grid-template-columns: repeat(2, 1fr); }.workspace-grid { grid-template-columns: minmax(0,1fr); }.drawer-summary { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .hero-card { padding: 1.25rem; }.hero-meta { grid-template-columns: 1fr; }.hero-meta div { border-top: 1px solid #e2e8f0; border-left: 0; }.hero-meta div:first-child { border-top: 0; }.mode-tabs { grid-template-columns: 1fr; }.form-grid,.filter-row { grid-template-columns: 1fr; }.field--wide { grid-column: auto; }.result-summary,.metric-grid,.result-metrics,.run-details { grid-template-columns: repeat(2, 1fr); }.workspace-grid { grid-template-columns: minmax(0,1fr); }.drawer-summary { grid-template-columns: 1fr; }.chat-workspace { min-height: 75vh; padding: .85rem; }.chat-message { max-width: 96%; }.chat-result { min-width: 0; }.chat-composer { flex-direction: column; align-items: stretch; }.chat-composer button { align-self: flex-end; } }
+.workspace-title { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.25rem .15rem 0; }.workspace-title h1 { color:#172554; font-size:1.35rem; font-weight:700; letter-spacing:-.025em; }.workspace-title p { margin-top:.3rem; color:#64748b; font-size:.78rem; }.workspace-title .eyebrow { margin:0 0 .2rem; font-size:.62rem; letter-spacing:.08em; }.workspace-kb { padding:.4rem .65rem; border:1px solid #e2e8f0; border-radius:999px; background:#fff; color:#64748b; font-size:.65rem; }
+.mode-tabs { display:flex; width:max-content; max-width:100%; gap:.2rem; padding:.25rem; border:1px solid #e2e8f0; border-radius:.7rem; background:#f1f5f9; }.mode-tab { min-width:0; gap:.5rem; padding:.55rem .8rem; border-color:transparent; border-radius:.5rem; background:transparent; }.mode-tab.active { border-color:#dbeafe; background:#fff; box-shadow:0 1px 3px rgba(15,23,42,.08); }.mode-tab span small { display:none; }.mode-tab strong { font-size:.72rem; white-space:nowrap; }
+.chat-workspace { min-height:calc(100vh - 270px); height:calc(100vh - 270px); padding:0; overflow:hidden; border:1px solid #e2e8f0; border-radius:.85rem; background:#fff; box-shadow:0 8px 28px rgba(15,23,42,.045); }.chat-header { flex:0 0 auto; padding:.85rem 1.1rem; border-bottom:1px solid #edf1f5; }.chat-agent { display:flex; align-items:center; gap:.7rem; }.agent-mark { display:grid; width:2.15rem; height:2.15rem; place-items:center; border-radius:.65rem; background:#eff6ff; color:#2563eb; font-size:.68rem; font-weight:750; }.chat-header h2 { color:#1e293b; font-size:.82rem; }.chat-header p { display:flex; align-items:center; gap:.35rem; color:#94a3b8; font-size:.64rem; }.agent-status { width:.38rem; height:.38rem; border-radius:50%; background:#22c55e; }.plus-mark { font-size:.9rem; }.chat-messages { width:min(920px,100%); max-height:none; min-height:0; margin:0 auto; padding:1.5rem 1.2rem; gap:1.1rem; }.chat-message { max-width:100%; gap:.65rem; }.chat-avatar { width:1.65rem; height:1.65rem; flex-basis:1.65rem; font-size:.58rem; }.chat-bubble { max-width:min(760px,calc(100vw - 240px)); padding:.75rem .9rem; border-color:#edf1f5; border-radius:.25rem .75rem .75rem .75rem; background:#f8fafc; color:#334155; font-size:.77rem; }.chat-message--user .chat-bubble { border-color:#dbeafe; border-radius:.75rem .25rem .75rem .75rem; background:#eff6ff; }.chat-result { min-width:min(500px,68vw); border-color:#e2e8f0; }.chat-suggestions { width:min(920px,100%); margin:0 auto; padding:.55rem 1.2rem; gap:.4rem; }.chat-suggestions > span { width:100%; color:#94a3b8; font-size:.62rem; }.chat-suggestions button { padding:.38rem .6rem; border-color:#e2e8f0; background:#fff; color:#475569; font-size:.65rem; }.chat-suggestions button:hover { background:#eff6ff; }.chat-composer { width:min(920px,calc(100% - 2.4rem)); flex:0 0 auto; align-items:flex-end; margin:0 auto; padding:.65rem .75rem; border-color:#cbd5e1; border-radius:.8rem; box-shadow:0 4px 14px rgba(15,23,42,.045); }.chat-composer textarea { min-height:2.5rem; padding:.25rem; font-size:.78rem; }.send-button { display:grid; width:2.1rem; height:2.1rem; flex:0 0 2.1rem; place-items:center; border-radius:.55rem; background:#2563eb; color:white; font-size:1.2rem; }.send-button:disabled { background:#cbd5e1; }.chat-footnote { width:min(920px,100%); margin:.4rem auto .7rem; padding:0 1.2rem; color:#94a3b8; font-size:.6rem; }
+.chat-composer { display:flex; width:min(920px,calc(100% - 2.4rem)); min-height:7.2rem; flex-direction:column; align-items:stretch; gap:.25rem; margin:0 auto; padding:.8rem .9rem .65rem; border:1px solid #cbd5e1; border-radius:1rem; background:#fff; box-shadow:0 5px 18px rgba(15,23,42,.06); transition:border-color .15s,box-shadow .15s; }.chat-composer:focus-within { border-color:#60a5fa; box-shadow:0 0 0 3px rgba(59,130,246,.1),0 5px 18px rgba(15,23,42,.06); }.chat-composer textarea { width:100%; min-height:3.6rem; max-height:9rem; flex:1; padding:.2rem .15rem; resize:vertical; border:0; outline:0; color:#1e293b; font:inherit; font-size:.83rem; line-height:1.55; }.chat-composer textarea::placeholder { color:#94a3b8; }.composer-toolbar { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }.composer-toolbar > span { color:#94a3b8; font-size:.61rem; }.composer-toolbar > span i { display:inline-block; height:.65rem; margin:0 .35rem; border-left:1px solid #cbd5e1; vertical-align:middle; }.send-button { display:inline-flex; width:auto; min-width:5rem; height:2.1rem; flex:0 0 auto; align-items:center; justify-content:center; gap:.45rem; padding:0 .75rem; border:0; border-radius:.6rem; background:#2563eb; color:#fff; font-size:.68rem; font-weight:600; transition:background .15s; }.send-button:hover:not(:disabled) { background:#1d4ed8; }.send-button b { font-size:1rem; line-height:1; }.send-button:disabled { background:#cbd5e1; }
+@media (max-width:760px) { .workspace-title { align-items:flex-start; }.workspace-kb { display:none; }.mode-tabs { width:100%; overflow-x:auto; }.mode-tab { flex:1 0 auto; padding:.5rem .6rem; }.chat-workspace { height:calc(100dvh - 290px); min-height:460px; }.chat-bubble { max-width:calc(100vw - 100px); }.chat-result { min-width:0; }.chat-suggestions { overflow-x:auto; flex-wrap:nowrap; }.chat-suggestions > span { display:none; }.chat-suggestions button { flex:0 0 auto; }.chat-composer { width:calc(100% - 1.25rem); min-height:6.5rem; flex-direction:column; align-items:stretch; padding:.7rem .75rem .6rem; }.composer-toolbar { flex-direction:row; align-items:center; }.composer-toolbar > span { font-size:.58rem; }.chat-composer button { align-self:auto; } }
 </style>
