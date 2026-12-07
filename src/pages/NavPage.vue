@@ -50,7 +50,7 @@ const pages = [
   {
     code: 'F0',
     name: '分类分级对话',
-    href: '/',
+    href: '/rag',
     level: 'P0',
     desc: '以自然语言发起字段分类分级，并在对话中查看结果与依据',
     iconPath: '<path d="M4 5h16v12H9l-5 4zM8 9h8M8 13h5"/>',

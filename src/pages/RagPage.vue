@@ -1,38 +1,65 @@
 <template>
-  <AppShell :breadcrumbs="[{ label: '分类分级助手' }]">
-    <template #actions>
-      <div :class="['health-chip', `health-chip--${healthState}`]">
-        <span class="health-dot" />
-        {{ healthLabel }}
+  <div class="harness-app">
+    <header class="harness-header">
+      <div class="harness-brand"><span class="workspace-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v12H9l-5 4zM8 9h8M8 13h5"/></svg></span><div><h1>DeepSeek Harness</h1><p>数据资产与合规工作台</p></div></div>
+      <div class="harness-controls">
+        <button v-if="activeMode !== 'chat'" type="button" class="button button--outline" @click="activeMode = 'chat'">返回分析</button>
+        <button v-else type="button" class="button button--outline" @click="view = view === 'dialog' ? 'split' : 'dialog'">{{ view === 'dialog' ? '显示画布' : '仅对话' }}</button>
+        <span :class="['health-chip', 'health-chip--' + healthState]"><i class="health-dot" />{{ healthLabel }}</span>
+        <span class="health-chip">{{ bffLabel }}</span>
+        <details ref="capabilityMenu" class="capabilities">
+          <summary>业务能力</summary>
+          <nav aria-label="业务能力">
+            <button v-for="item in modes" :key="item.key" type="button" @click="openMode(item.key)">{{ item.title }}</button>
+            <router-link v-for="item in modules.filter(item => item.href && item.id !== 'classification')" :key="item.id" :to="item.href">{{ item.label }}</router-link>
+          </nav>
+        </details>
       </div>
-    </template>
-
-    <div class="rag-page">
-      <header class="workspace-title"><div><span class="eyebrow">数据治理 / 分类分级</span><h1>分类分级工作台</h1><p>描述字段或直接查询已保存的全库分类结果</p></div><span class="workspace-kb">知识库 {{ runDetail?.knowledge_base_version || 'b-rebuild-20260917' }}</span></header>
-
-      <nav class="mode-tabs" aria-label="分类分级功能">
-        <button v-for="item in modes" :key="item.key" :class="['mode-tab', { active: activeMode === item.key }]" type="button" @click="activeMode = item.key">
-          <component :is="item.icon" />
-          <span><strong>{{ item.title }}</strong><small>{{ item.description }}</small></span>
-        </button>
-      </nav>
-
-      <section v-if="activeMode === 'chat'" class="chat-workspace panel">
-        <header class="chat-header"><div class="chat-agent"><span class="agent-mark">AI</span><div><h2>分类分级助手</h2><p><i class="agent-status" />{{ healthState === 'online' ? '在线 · 可分类字段并查询已保存的全库结果' : '可以询问分类结果，也可以描述一个字段' }}</p></div></div><button class="button button--ghost" type="button" :disabled="chatLoading" @click="clearChat"><span class="plus-mark">＋</span> 新对话</button></header>
+    </header>
+    <main class="rag-page">
+      <div v-if="activeMode === 'chat'" :class="['conversation-layout', 'view-' + view]" :style="{ '--chat-width': chatWidth + '%' }">
+      <section class="chat-workspace panel">
+        <header class="chat-header"><div class="chat-agent"><span class="agent-mark">AI</span><div><h2>分析对话</h2><p><i v-if="healthState === 'online'" class="agent-status" />{{ healthState === 'online' ? '在线 · 可分类字段并查询已保存的全库结果' : '可以询问分类结果，也可以描述一个字段' }}</p></div></div><button class="button button--ghost" type="button" :disabled="chatLoading || chatMessages.length === 1" @click="clearChat"><span class="plus-mark">＋</span> 新对话</button></header>
         <div ref="chatScroll" class="chat-messages" aria-live="polite">
+          <section v-if="chatMessages.length === 1" class="analysis-start">
+            <h2>从一个数据问题开始</h2>
+            <p>查询资产规模和敏感等级，追踪风险与血缘，或查看分类任务和待复核结果。</p>
+          </section>
           <article v-for="(message, index) in chatMessages" :key="index" :class="['chat-message', `chat-message--${message.role}`]">
-            <div class="chat-avatar">{{ message.role === 'assistant' ? 'AI' : '我' }}</div>
-            <div class="chat-bubble"><p>{{ message.text }}</p>
+            <div v-if="index" class="chat-avatar">{{ message.role === 'assistant' ? 'AI' : '我' }}</div>
+            <div v-if="index" class="chat-bubble"><p>{{ message.text }}</p>
+              <ul v-if="message.tools?.length" class="tool-trace" aria-label="业务能力调用">
+                <li v-for="(tool, j) in message.tools" :key="j">{{ toolLabels[tool.name] || tool.name }} · {{ tool.ok ? '完成' : '失败' }}</li>
+              </ul>
               <div v-if="message.result" class="chat-result"><div class="chat-result-top"><strong>{{ message.result.category }} · {{ message.result.subcategory || '未细分' }}</strong><span :class="['level-badge', levelClass(message.result.level)]">{{ levelText(message.result.level) }}</span></div><p>{{ message.result.reason }}</p><small>置信度 {{ percent(message.result.confidence) }} · {{ message.result.need_review ? '建议人工复核' : '无需复核' }}</small><div v-for="(evidence, evidenceIndex) in message.result.evidence" :key="evidence.chunk_id || evidenceIndex" class="chat-evidence"><strong>{{ evidence.source }}</strong><span>{{ evidence.content }}</span></div></div>
-              <div v-if="message.query" class="chat-result chat-query"><div class="chat-result-top"><strong>已存分类记录：{{ message.query.total }} 条</strong><small v-if="message.query.truncated">统计达到安全上限，可能未覆盖全部记录</small></div><p>按等级：{{ Object.entries(message.query.by_level).map(([key, value]) => `${key} ${value}`).join(' · ') || '暂无记录' }}</p><p>待复核：{{ message.query.by_review['true'] || 0 }} 条</p><div class="chat-query-table"><div class="chat-query-row chat-query-row--head"><span>库表 / 字段</span><span>类别</span><span>等级</span><span>复核</span></div><div v-for="row in message.query.rows.slice(0, 12)" :key="row.result_id" class="chat-query-row"><span>{{ row.database_name }}.{{ row.table_name }}.{{ row.column_name }}</span><span>{{ row.category }}</span><span :class="['level-badge', levelClass(row.level)]">{{ levelText(row.level) }}</span><span>{{ row.need_review ? '待复核' : '否' }}</span></div></div><small v-if="message.query.returned > 12">卡片展示前 12 条记录，完整汇总已由助手在文字回复中说明。</small><small class="chat-query-note">记录仅涵盖已完成并持久化分类的字段，不代表数据库全部字段。</small></div>
+              <div v-if="message.query" class="chat-result chat-query"><div class="chat-result-top"><strong>RAG 已存分类记录 · {{ message.query.total }} 条</strong><small v-if="message.query.truncated">统计达到安全上限，可能未覆盖全部记录</small></div><p>按等级：{{ Object.entries(message.query.by_level).map(([key, value]) => `${key} ${value}`).join(' · ') || '暂无记录' }}</p><p>待复核：{{ message.query.by_review['true'] || 0 }} 条</p><div class="chat-query-table"><div class="chat-query-row chat-query-row--head"><span>库表 / 字段</span><span>类别</span><span>等级</span><span>复核</span></div><div v-for="row in message.query.rows.slice(0, 12)" :key="row.result_id" class="chat-query-row"><span>{{ row.database_name }}.{{ row.table_name }}.{{ row.column_name }}</span><span>{{ row.category }}</span><span :class="['level-badge', levelClass(row.level)]">{{ levelText(row.level) }}</span><span>{{ row.need_review ? '待复核' : '否' }}</span></div></div><small v-if="message.query.returned > 12">卡片展示前 12 条记录。</small><small class="chat-query-note">记录仅涵盖已完成并持久化分类的字段，不代表数据库全部字段。</small></div>
             </div>
           </article>
           <div v-if="chatLoading" class="chat-thinking"><span class="spinner spinner--dark" />Harness Agent 正在处理对话…</div>
         </div>
-        <div class="chat-suggestions"><span>快速开始</span><button type="button" @click="useChatSuggestion('请概览整个数据库已完成的分类分级情况，统计各等级数量、待复核数量和分类覆盖表。')">⌕ 全库分类概览</button><button type="button" @click="useChatSuggestion('查询所有待人工复核的分类结果，并按数据表汇总。')">◇ 待复核结果</button><button type="button" @click="useChatSuggestion('请判断 customer.mobile，手机号字段，varchar(20)，来自客户中心，用于联系客户。')">＋ 分类一个字段</button></div>
+        <div v-if="chatMessages.length === 1" class="chat-suggestions"><button v-for="suggestion in suggestions" :key="suggestion" type="button" @click="useChatSuggestion(suggestion)">{{ suggestion }}</button></div>
         <form class="chat-composer" @submit.prevent="sendChatMessage"><textarea v-model="chatInput" rows="3" maxlength="2000" placeholder="输入问题：查询全库分类情况，或描述一个需要分类的字段…" :disabled="chatLoading" @keydown.enter.exact.prevent="sendChatMessage" /><div class="composer-toolbar"><span>Enter 发送 <i /> Shift + Enter 换行</span><button class="send-button" type="submit" :disabled="chatLoading || !chatInput.trim()"><span>{{ chatLoading ? '处理中…' : '发送' }}</span><b aria-hidden="true">↑</b></button></div></form>
-        <p class="chat-footnote">分类结果仅供辅助判断；查询统计基于已保存记录。请勿输入未脱敏的真实个人信息。</p>
+        <p class="chat-footnote">问题将发送给 DeepSeek。请仅输入公开信息或脱敏示例，库表字段明细可通过业务页面在本地查看。</p>
       </section>
+      <aside class="conversation-tools" aria-label="分析画布">
+        <header class="canvas-header"><div><h2>分析画布</h2><p>{{ activeCharts.length ? '最近一次分析 · ' + activeCharts.length + ' 项结果' : '数据库扫描结果' }}</p></div>
+          <div class="canvas-controls">
+            <label v-if="view === 'split'">对话宽度 <input v-model.number="chatWidth" type="range" min="34" max="64" /></label>
+            <button class="canvas-toggle" type="button" @click="view = view === 'canvas' ? 'split' : 'canvas'">{{ view === 'canvas' ? '还原双栏' : '展开画布' }}</button>
+          </div>
+        </header>
+        <div v-if="!activeCharts.length && overview" class="overview-metrics">
+          <div><small>已登记数据表</small><strong>{{ overview.total?.toLocaleString() }}</strong></div>
+          <div><small>已登记字段</small><strong>{{ overview.fieldTotal?.toLocaleString() }}</strong></div>
+        </div>
+        <p v-if="!activeCharts.length && !overview" class="chart-hint">{{ overviewError || '正在读取本地资产概览…' }}</p>
+        <div v-for="(chart, i) in activeCharts.length ? activeCharts : overview ? [overview] : []" :key="i">
+          <WorkspaceChart :data="chart" />
+          <router-link v-if="chart.href" class="result-link" :to="chart.href">打开明细 →</router-link>
+        </div>
+        <router-link v-for="item in resultLinks" :key="item.href" :to="item.href">打开{{ item.label }} →</router-link>
+      </aside>
+      </div>
 
       <section v-else-if="activeMode === 'single'" class="workspace-grid">
         <form class="panel form-panel" @submit.prevent="submitSingle">
@@ -108,14 +135,14 @@
       </section>
 
       <section v-else-if="activeMode === 'batch'" class="workspace-grid workspace-grid--batch">
-        <form class="panel form-panel" @submit.prevent="submitPipeline">
+        <form class="panel form-panel" @submit.prevent="previewPipeline">
           <div class="panel-heading"><div><span class="step">01</span><h2>批量任务配置</h2></div><span class="panel-note">同步执行</span></div>
 
           <div class="field">
             <span>选择数据表</span>
             <div v-if="sourceTablesLoading" class="inline-empty">正在读取 A 库表结构…</div>
             <div v-else class="table-picker">
-              <div v-if="sourceTablesError" class="preset-notice">元数据接口暂不可用，当前展示 A 库 E-R 图中的预置业务表。</div>
+              <div v-if="sourceTablesError" class="preset-notice">元数据接口暂不可用，可手动填写已知表名进行范围预览。</div>
               <label v-for="table in availableTables" :key="table.table_name" :class="['table-option', { selected: selectedTables.includes(table.table_name) }]">
                 <input v-model="selectedTables" type="checkbox" :value="table.table_name" />
                 <span><strong>{{ table.table_name }}</strong><small>{{ table.table_comment || table.database_name }}</small></span>
@@ -134,11 +161,20 @@
           </div>
 
           <div class="alert alert--info">任务提交后将同步扫描、检索和分类。页面等待超时不代表后端任务已终止，请勿重复提交。</div>
+          <section v-if="pendingPipeline" class="scope-preview" aria-label="待确认任务范围">
+            <h3>核对批量任务范围</h3>
+            <p>{{ pendingPipeline.table_names?.length }} 张表 · 每字段最多采样 {{ pendingPipeline.sample_limit }} 个值 · {{ pendingPipeline.continue_on_error ? '遇错继续' : '遇错停止' }}</p>
+            <ul><li v-for="name in pendingPipeline.table_names" :key="name">{{ name }}</li></ul>
+            <div class="form-actions">
+              <button class="button button--outline" type="button" @click="pendingPipeline = null">取消预览</button>
+              <button class="button button--primary" type="button" @click="submitPipeline">确认提交</button>
+            </div>
+          </section>
           <div v-if="pipelineError" class="alert alert--error">{{ pipelineError }}</div>
           <div class="form-actions">
-            <button class="button button--primary" type="submit" :disabled="pipelineLoading">
+            <button class="button button--primary" type="submit" :disabled="pipelineLoading || !!pendingPipeline">
               <span v-if="pipelineLoading" class="spinner" />
-              {{ pipelineLoading ? '任务执行中…' : '启动批量分类' }}
+              {{ pipelineLoading ? '任务执行中…' : '预览任务范围' }}
             </button>
           </div>
         </form>
@@ -217,7 +253,7 @@
           </div>
         </div>
       </section>
-    </div>
+    </main>
 
     <div v-if="selectedResult" class="drawer-layer" @click.self="closeEvidence">
       <aside class="evidence-drawer">
@@ -239,17 +275,20 @@
         </div>
       </aside>
     </div>
-  </AppShell>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import AppShell from '@/components/AppShell.vue'
+import WorkspaceChart from '@/components/WorkspaceChart.vue'
+import { type WorkspaceChart as ChartData, type WorkspaceResult } from '@/api/rag'
 import {
   classifyField,
   agentChat,
   getRagHealth,
+  getBffState,
+  getWorkspaceModule,
   getResultEvidence,
   getResults,
   getRun,
@@ -259,6 +298,7 @@ import {
   type ClassificationLevel,
   type ClassificationResult,
   type ClassificationResultRow,
+  type PipelineRequest,
   type RunDetail,
   type RunStatus,
   type SourceTableMetadata,
@@ -275,6 +315,7 @@ const singleLoading = ref(false)
 const singleError = ref('')
 const singleResult = ref<ClassificationResult | null>(null)
 const pipelineLoading = ref(false)
+const pendingPipeline = ref<PipelineRequest | null>(null)
 const pipelineError = ref('')
 const runDetail = ref<RunDetail | null>(null)
 const sourceTables = ref<SourceTableMetadata[]>([])
@@ -293,31 +334,65 @@ const persistedEvidence = ref<ClassificationEvidenceRow[]>([])
 const evidenceLoading = ref(false)
 const evidenceError = ref('')
 const chatInput = ref('')
+const suggestions = ['目前管理了多少张表？', '每种敏感等级各有多少张表？画个图。', '最近的数据库扫描执行得怎么样？', '已分类的字段里有多少待复核？']
+const modules = [
+  { id: 'overview', label: '数据总览', href: '/overview' },
+  { id: 'risk', label: '风险看板', href: '/risk' },
+  { id: 'lineage', label: '数据血缘', href: '/lineage' },
+  { id: 'catalog', label: '资产目录', href: '/catalog' },
+  { id: 'evaluation', label: '分类评测', href: '/evaluation' },
+  { id: 'navigation', label: '导航菜单', href: '/design-system' },
+  { id: 'classification', label: '分类分级', href: '/rag' },
+]
+const activeCharts = ref<(ChartData & { href?: string })[]>([])
+const resultLinks = ref<{ href: string; label: string }[]>([])
+const overview = ref<(ChartData & { href?: string })>()
+const overviewError = ref('')
+const bffLabel = ref('检查 BFF…')
+const view = ref<'split' | 'canvas' | 'dialog'>('split')
+const chatWidth = ref(50)
+const capabilityMenu = ref<HTMLDetailsElement>()
+const toolLabels: Record<string, string> = {
+  open_workspace_module: '资产分析', read_scan_runs: '本地扫描记录',
+  query_classifications: '字段分类结果', classify_field: '单字段分类', chart_backend_jobs: 'BFF 任务',
+}
+function openMode(mode: Mode) {
+  activeMode.value = mode
+  if (capabilityMenu.value) capabilityMenu.value.open = false
+}
+function chartFrom(value: WorkspaceResult) {
+  if (!value.title || !value.source || !Array.isArray(value.rows)) return null
+  const module = modules.find(item => item.id === value.module)
+  const href = module && value.href?.startsWith(module.href + '?') ? value.href : module?.href
+  return { ...value, title: value.title, source: value.source, rows: value.rows, href }
+}
+function present(...values: WorkspaceResult[]) {
+  activeCharts.value = values.flatMap(value => chartFrom(value) ?? [])
+  resultLinks.value = values.flatMap(value => {
+    const module = modules.find(item => item.id === value.module)
+    return module && !value.rows ? [{ href: module.href, label: module.label }] : []
+  })
+  if (view.value === 'dialog' && (activeCharts.value.length || resultLinks.value.length)) view.value = 'split'
+}
 const chatLoading = ref(false)
 const chatScroll = ref<HTMLElement>()
-const chatMessages = ref<{ role: 'assistant' | 'user'; text: string; result?: ClassificationResult; query?: NonNullable<Awaited<ReturnType<typeof agentChat>>['query']> }[]>([{ role: 'assistant', text: '你好，我可以为新字段分类分级，也可以查询已保存的数据库分类结果。你可以问“当前有哪些待复核字段？”或“统计各等级数量”。' }])
+const chatMessages = ref<{ role: 'assistant' | 'user'; text: string; tools?: { name: string; ok: boolean }[]; result?: ClassificationResult; query?: NonNullable<Awaited<ReturnType<typeof agentChat>>['query']> }[]>([{ role: 'assistant', text: '你好，我可以为新字段分类分级，也可以查询已保存的数据库分类结果。你可以问“当前有哪些待复核字段？”或“统计各等级数量”。' }])
 
 const singleForm = reactive({ field_name: '', field_cn: '', data_type: 'unknown', business_domain: 'general', source_system: 'manual', table_name: 'manual', field_comment: '', sample_values: '' })
-const pipelineForm = reactive({ sample_limit: 3, continue_on_error: true })
+const pipelineForm = reactive({ sample_limit: 0, continue_on_error: true })
 const resultFilters = reactive({ level: '', need_review: '', is_personal: '' })
 
-const demoSourceTables: SourceTableMetadata[] = [
-  { database_name: 'enterprise_source', table_name: 'employee', table_comment: '员工信息', column_count: 12 },
-  { database_name: 'enterprise_source', table_name: 'customer_account', table_comment: '客户账户', column_count: 11 },
-  { database_name: 'enterprise_source', table_name: 'customer_order', table_comment: '客户订单', column_count: 10 },
-  { database_name: 'enterprise_source', table_name: 'product', table_comment: '商品信息', column_count: 8 },
-]
-
 const modes = [
-  { key: 'chat' as const, title: '对话式分类', description: '像聊天一样补充信息并调用分类 Agent', icon: () => h('svg', { viewBox: '0 0 24 24', innerHTML: '<path d="M4 5h16v12H9l-5 4zM8 9h8M8 13h5"/>' }) },
-  { key: 'single' as const, title: '单字段分类', description: '即时识别并查看检索依据', icon: () => h('svg', { viewBox: '0 0 24 24', innerHTML: '<path d="M4 4h16v16H4zM8 9h8M8 13h5"/>' }) },
-  { key: 'batch' as const, title: '数据库批量分类', description: '扫描 A 库并持久化结果', icon: () => h('svg', { viewBox: '0 0 24 24', innerHTML: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/>' }) },
-  { key: 'results' as const, title: '任务结果', description: '筛选结果与查看法规依据', icon: () => h('svg', { viewBox: '0 0 24 24', innerHTML: '<path d="M5 3h14v18H5zM8 8h8M8 12h8M8 16h5"/>' }) },
+  { key: 'chat' as const, title: '分析对话' },
+  { key: 'single' as const, title: '单字段分类' },
+  { key: 'batch' as const, title: '数据库批量分类' },
+  { key: 'results' as const, title: '分类任务结果' },
 ]
 
 function useChatSuggestion(value: string) { chatInput.value = value }
 
 function clearChat() {
+  present()
   chatMessages.value = [{ role: 'assistant', text: '你好，我可以为新字段分类分级，也可以查询已保存的数据库分类结果。你可以问“当前有哪些待复核字段？”或“统计各等级数量”。' }]
 }
 
@@ -328,18 +403,33 @@ async function sendChatMessage() {
   chatMessages.value.push({ role: 'user', text })
   chatLoading.value = true
   try {
-    const history = chatMessages.value.slice(1).map(message => ({ role: message.role, content: message.text }))
+    const history = chatMessages.value.slice(1).slice(-24).map(message => ({ role: message.role, content: message.text }))
     const response = await agentChat(history)
-    chatMessages.value.push({ role: 'assistant', text: response.message, result: response.result || undefined, query: response.query || undefined })
+    const values = response.workspaces?.length ? [...response.workspaces] : response.workspace ? [response.workspace] : []
+    if (response.query) {
+      const query = response.query
+      const groups = {
+        review: { title: '字段复核状态', values: Object.fromEntries(Object.entries(query.by_review).map(([key,value]) => [key === 'true' ? '待复核' : key === 'false' ? '无需复核' : key, value])) },
+        category: { title: '字段类别分布', values: query.by_category },
+        database: { title: '按数据库统计分类结果', values: query.by_database },
+        table: { title: '按表统计分类结果', values: query.by_table },
+        level: { title: '字段分类等级分布', values: query.by_level },
+      }
+      const dimension = groups[query.group_by] || groups.level
+      values.push({ title: dimension.title, source: query.truncated ? 'RAG 已储存分类记录 · 达到统计上限' : 'RAG 已储存分类记录', rows: Object.entries(dimension.values).map(([label, value]) => ({ label, value })) })
+    }
+    if (values.length) present(...values)
+    chatMessages.value.push({ role: 'assistant', text: response.message, tools: response.tools, result: response.result || undefined, query: response.query || undefined })
   } catch (error) { chatMessages.value.push({ role: 'assistant', text: `Agent 暂不可用：${messageOf(error)}` }) }
   finally { chatLoading.value = false; requestAnimationFrame(() => chatScroll.value?.scrollTo({ top: chatScroll.value.scrollHeight, behavior: 'smooth' })) }
 }
 
 const healthLabel = computed(() => ({ checking: '服务检查中', online: 'RAG 服务在线', offline: 'RAG 服务离线' })[healthState.value])
-const availableTables = computed(() => sourceTables.value.length ? sourceTables.value : demoSourceTables)
+const availableTables = computed(() => sourceTables.value)
 
 onMounted(async () => {
   void checkHealth()
+  void loadWorkspaceStatus()
   void loadSourceTables()
   const queryRunId = typeof route.query.run_id === 'string' ? route.query.run_id : ''
   if (queryRunId) {
@@ -349,6 +439,17 @@ onMounted(async () => {
   }
 })
 
+async function loadWorkspaceStatus() {
+  const labels: Record<string, string> = { unconfigured: 'BFF 未配置', offline: 'BFF 离线', online: 'BFF 在线', unavailable: 'BFF 下游不可用', invalid: 'BFF 响应异常' }
+  void getBffState().then(({ state }) => { bffLabel.value = labels[state] || 'BFF 状态未知' }).catch(() => { bffLabel.value = 'BFF 状态未知' })
+  try {
+    const result = chartFrom(await getWorkspaceModule('overview'))
+    if (!result) throw new Error('资产概览格式异常')
+    overview.value = result
+  } catch (error) {
+    overviewError.value = messageOf(error)
+  }
+}
 async function checkHealth() {
   try {
     const health = await getRagHealth()
@@ -410,18 +511,26 @@ function resetSingle() {
   singleError.value = ''
 }
 
+function previewPipeline() {
+  pipelineError.value = ''
+  const manual = manualTables.value.split(/[,\n]/).map(value => value.trim()).filter(Boolean)
+  const tables = [...new Set([...selectedTables.value, ...manual])]
+  if (!tables.length) {
+    pipelineError.value = '请选择至少一张表，或手动填写表名。'
+    return
+  }
+  pendingPipeline.value = { ...pipelineForm, table_names: tables }
+}
+
 async function submitPipeline() {
+  const request = pendingPipeline.value
+  if (!request || pipelineLoading.value) return
+  pendingPipeline.value = null
   pipelineError.value = ''
   pipelineLoading.value = true
   runDetail.value = null
-  const manualTableNames = manualTables.value.split(/[,\n]/).map(value => value.trim()).filter(Boolean)
-  const tableNames = [...new Set([...selectedTables.value, ...manualTableNames])]
   try {
-    const summary = await runPipeline({
-      sample_limit: pipelineForm.sample_limit,
-      continue_on_error: pipelineForm.continue_on_error,
-      table_names: tableNames.length ? tableNames : null,
-    })
+    const summary = await runPipeline(request)
     runIdInput.value = summary.run_id
     await router.replace({ query: { ...route.query, run_id: summary.run_id } })
     try {
@@ -585,4 +694,92 @@ function messageOf(error: unknown) {
 .chat-workspace { min-height:calc(100vh - 270px); height:calc(100vh - 270px); padding:0; overflow:hidden; border:1px solid #e2e8f0; border-radius:.85rem; background:#fff; box-shadow:0 8px 28px rgba(15,23,42,.045); }.chat-header { flex:0 0 auto; padding:.85rem 1.1rem; border-bottom:1px solid #edf1f5; }.chat-agent { display:flex; align-items:center; gap:.7rem; }.agent-mark { display:grid; width:2.15rem; height:2.15rem; place-items:center; border-radius:.65rem; background:#eff6ff; color:#2563eb; font-size:.68rem; font-weight:750; }.chat-header h2 { color:#1e293b; font-size:.82rem; }.chat-header p { display:flex; align-items:center; gap:.35rem; color:#94a3b8; font-size:.64rem; }.agent-status { width:.38rem; height:.38rem; border-radius:50%; background:#22c55e; }.plus-mark { font-size:.9rem; }.chat-messages { width:min(920px,100%); max-height:none; min-height:0; margin:0 auto; padding:1.5rem 1.2rem; gap:1.1rem; }.chat-message { max-width:100%; gap:.65rem; }.chat-avatar { width:1.65rem; height:1.65rem; flex-basis:1.65rem; font-size:.58rem; }.chat-bubble { max-width:min(760px,calc(100vw - 240px)); padding:.75rem .9rem; border-color:#edf1f5; border-radius:.25rem .75rem .75rem .75rem; background:#f8fafc; color:#334155; font-size:.77rem; }.chat-message--user .chat-bubble { border-color:#dbeafe; border-radius:.75rem .25rem .75rem .75rem; background:#eff6ff; }.chat-result { min-width:min(500px,68vw); border-color:#e2e8f0; }.chat-suggestions { width:min(920px,100%); margin:0 auto; padding:.55rem 1.2rem; gap:.4rem; }.chat-suggestions > span { width:100%; color:#94a3b8; font-size:.62rem; }.chat-suggestions button { padding:.38rem .6rem; border-color:#e2e8f0; background:#fff; color:#475569; font-size:.65rem; }.chat-suggestions button:hover { background:#eff6ff; }.chat-composer { width:min(920px,calc(100% - 2.4rem)); flex:0 0 auto; align-items:flex-end; margin:0 auto; padding:.65rem .75rem; border-color:#cbd5e1; border-radius:.8rem; box-shadow:0 4px 14px rgba(15,23,42,.045); }.chat-composer textarea { min-height:2.5rem; padding:.25rem; font-size:.78rem; }.send-button { display:grid; width:2.1rem; height:2.1rem; flex:0 0 2.1rem; place-items:center; border-radius:.55rem; background:#2563eb; color:white; font-size:1.2rem; }.send-button:disabled { background:#cbd5e1; }.chat-footnote { width:min(920px,100%); margin:.4rem auto .7rem; padding:0 1.2rem; color:#94a3b8; font-size:.6rem; }
 .chat-composer { display:flex; width:min(920px,calc(100% - 2.4rem)); min-height:7.2rem; flex-direction:column; align-items:stretch; gap:.25rem; margin:0 auto; padding:.8rem .9rem .65rem; border:1px solid #cbd5e1; border-radius:1rem; background:#fff; box-shadow:0 5px 18px rgba(15,23,42,.06); transition:border-color .15s,box-shadow .15s; }.chat-composer:focus-within { border-color:#60a5fa; box-shadow:0 0 0 3px rgba(59,130,246,.1),0 5px 18px rgba(15,23,42,.06); }.chat-composer textarea { width:100%; min-height:3.6rem; max-height:9rem; flex:1; padding:.2rem .15rem; resize:vertical; border:0; outline:0; color:#1e293b; font:inherit; font-size:.83rem; line-height:1.55; }.chat-composer textarea::placeholder { color:#94a3b8; }.composer-toolbar { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }.composer-toolbar > span { color:#94a3b8; font-size:.61rem; }.composer-toolbar > span i { display:inline-block; height:.65rem; margin:0 .35rem; border-left:1px solid #cbd5e1; vertical-align:middle; }.send-button { display:inline-flex; width:auto; min-width:5rem; height:2.1rem; flex:0 0 auto; align-items:center; justify-content:center; gap:.45rem; padding:0 .75rem; border:0; border-radius:.6rem; background:#2563eb; color:#fff; font-size:.68rem; font-weight:600; transition:background .15s; }.send-button:hover:not(:disabled) { background:#1d4ed8; }.send-button b { font-size:1rem; line-height:1; }.send-button:disabled { background:#cbd5e1; }
 @media (max-width:760px) { .workspace-title { align-items:flex-start; }.workspace-kb { display:none; }.mode-tabs { width:100%; overflow-x:auto; }.mode-tab { flex:1 0 auto; padding:.5rem .6rem; }.chat-workspace { height:calc(100dvh - 290px); min-height:460px; }.chat-bubble { max-width:calc(100vw - 100px); }.chat-result { min-width:0; }.chat-suggestions { overflow-x:auto; flex-wrap:nowrap; }.chat-suggestions > span { display:none; }.chat-suggestions button { flex:0 0 auto; }.chat-composer { width:calc(100% - 1.25rem); min-height:6.5rem; flex-direction:column; align-items:stretch; padding:.7rem .75rem .6rem; }.composer-toolbar { flex-direction:row; align-items:center; }.composer-toolbar > span { font-size:.58rem; }.chat-composer button { align-self:auto; } }
+.rag-page { max-width: none; gap: .65rem; }
+.conversation-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(18rem,1fr); gap: .85rem; }
+.conversation-tools { min-width: 0; display: flex; flex-direction: column; gap: .85rem; align-self: start; padding: 1rem; border: 1px solid var(--border); border-radius: .85rem; background: var(--card); }
+.conversation-tools h2 { font-weight: 700; }
+.conversation-tools a { color: var(--primary); font-size: .85rem; }
+.module-links { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .45rem; }
+.module-links button, .module-links .module-entry { text-align: left; padding: .6rem; border: 1px solid var(--border); border-radius: .45rem; font-size: .82rem; }
+.module-links button:hover { background: var(--accent); }
+.chart-hint { font-size: .85rem; color: var(--muted-foreground); }
+.chat-workspace { height: calc(100dvh - 175px); min-height: 450px; }
+.chat-bubble { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.chat-result { min-width: 0; }
+.chat-workspace { background: var(--card); border-color: var(--border); }
+.chat-header { border-color: var(--border); }
+.chat-header h2, .chat-composer textarea { color: var(--foreground); }
+.chat-header p, .chat-footnote, .composer-toolbar > span { color: var(--muted-foreground); }
+.chat-bubble, .chat-message--user .chat-bubble, .chat-composer, .chat-suggestions button { background: var(--background); color: var(--foreground); border-color: var(--border); }
+.chat-composer textarea { background: transparent; }
+.chat-suggestions button:hover { background: var(--accent); }
+.canvas-toggle { align-self: end; padding: .4rem .6rem; border: 1px solid var(--border); border-radius: .4rem; }
+.canvas-expanded .conversation-tools { position: fixed; inset: 1rem; z-index: 40; overflow: auto; box-shadow: 0 0 0 1rem var(--background); }
+.workspace-title {
+  justify-content: flex-start;
+  align-items: center;
+  gap: .8rem;
+  padding: .75rem .95rem;
+  border: 1px solid var(--border);
+  border-radius: .8rem;
+  background: linear-gradient(105deg, color-mix(in srgb, var(--primary) 13%, var(--card)), var(--card) 65%);
+}
+.workspace-title h1 { color: var(--foreground); font-size: clamp(1.03rem, 2.1vw, 1.4rem); line-height: 1.25; }
+.workspace-mark { display: grid; flex: 0 0 2.35rem; height: 2.35rem; place-items: center; border-radius: .6rem; background: #1d4ed8; color: #fff; }
+.workspace-mark svg { width: 1.25rem; height: 1.25rem; }
+.mode-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; gap: .35rem; padding: .3rem; overflow: visible; border-color: var(--border); background: var(--card); }
+.mode-tab { min-height: 2.65rem; padding: .5rem .68rem; color: var(--foreground); background: transparent; }
+.mode-tab strong { color: inherit; font-size: .875rem; line-height: 1.35; white-space: normal; }
+.mode-tab svg { stroke: currentColor; }
+.mode-tab:hover { color: var(--foreground); background: var(--accent); border-color: var(--border); }
+.mode-tab.active, .mode-tab.active:hover { color: #fff; border-color: #1d4ed8; background: #1d4ed8; box-shadow: none; }
+.mode-tab.active svg { stroke: currentColor; }
+.mode-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (max-width: 1000px) { .conversation-layout { grid-template-columns: minmax(0,1fr); } .chat-workspace { height: 65dvh; } }
+@media (max-width: 650px) { .mode-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.harness-app { min-height: 100dvh; background: var(--background); color: var(--foreground); }
+.harness-header { position: relative; z-index: 5; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:1rem; min-height:4.25rem; padding:.7rem 1.4rem; border-bottom:1px solid var(--border); background:var(--card); }
+.harness-brand, .harness-controls, .canvas-controls { display:flex; align-items:center; gap:.65rem; flex-wrap:wrap; }
+.harness-brand h1 { font-size:1.05rem; font-weight:750; letter-spacing:-.025em; }
+.harness-brand p, .canvas-header p { color:var(--muted-foreground); font-size:.75rem; }
+.capabilities { position:relative; }
+.capabilities summary { list-style-position:inside; cursor:pointer; border:1px solid var(--border); border-radius:.55rem; padding:.52rem .75rem; font-weight:650; font-size:.82rem; }
+.capabilities nav { position:absolute; right:0; top:calc(100% + .4rem); width:14rem; max-height:65vh; overflow:auto; padding:.4rem; border:1px solid var(--border); border-radius:.65rem; box-shadow:0 8px 24px #0003; background:var(--card); display:grid; }
+.capabilities nav :is(a,button) { text-align:left; padding:.58rem .7rem; border-radius:.4rem; font-size:.82rem; }
+.capabilities nav :is(a,button):hover { background:var(--accent); }
+.rag-page { padding:1rem clamp(.7rem, 1.8vw, 1.7rem); }
+.conversation-layout { grid-template-columns:minmax(0,var(--chat-width)) minmax(0,1fr); gap:.85rem; }
+.conversation-layout.view-canvas, .conversation-layout.view-dialog { grid-template-columns:minmax(0,1fr); }
+.view-canvas .chat-workspace, .view-dialog .conversation-tools { display:none; }
+.chat-workspace, .conversation-tools { min-height:510px; height:calc(100dvh - 6.25rem); }
+.chat-message:first-of-type:empty { display:none; }
+.conversation-tools { overflow:auto; padding:1.1rem; }
+.canvas-header { display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:.65rem; padding-bottom:.9rem; border-bottom:1px solid var(--border); }
+.canvas-header h2 { font-size:1.06rem; }
+.canvas-controls { font-size:.72rem; }
+.canvas-controls label { display:flex; align-items:center; gap:.4rem; color:var(--muted-foreground); }
+.canvas-controls input { width:5.1rem; accent-color:var(--primary); }
+.overview-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; }
+.overview-metrics div { display:grid; gap:.15rem; padding:.9rem 1rem; border:1px solid var(--border); border-radius:.7rem; background:var(--background); }
+.overview-metrics small { color:var(--muted-foreground); }
+.overview-metrics strong { font-size:clamp(1.3rem,3vw,2rem); font-variant-numeric:tabular-nums; color:var(--primary); }
+.analysis-start { margin:clamp(.8rem,9vh,4rem) 0 auto; padding:1.2rem .15rem .75rem; }
+.analysis-start h2 { font-size:clamp(1.45rem,3vw,2.4rem); line-height:1.15; font-weight:750; letter-spacing:-.04em; }
+.analysis-start p { max-width:31rem; margin-top:.7rem; color:var(--muted-foreground); font-size:.9rem; }
+.chat-suggestions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:.45rem; }
+.chat-suggestions button { text-align:left; white-space:normal; line-height:1.4; padding:.55rem .65rem; font-size:.75rem; }
+.chat-message .chat-bubble > p { white-space:pre-wrap; }
+.tool-trace { display:flex; flex-wrap:wrap; gap:.3rem; list-style:none; padding:0; margin:.55rem 0 0; }
+.tool-trace li { padding:.2rem .45rem; border-radius:.35rem; background:var(--accent); font-size:.7rem; }
+.result-link { display:inline-block; margin-top:.4rem; }
+@media(max-width:850px) {
+  .conversation-layout { grid-template-columns:minmax(0,1fr); }
+  .chat-workspace { min-height:440px; height:min(68dvh,650px); }
+  .conversation-tools { height:auto; min-height:0; }
+  .canvas-controls label { display:none; }
+}
+.scope-preview { border:1px solid var(--border); border-radius:.6rem; padding:.9rem; margin-top:1rem; background:var(--background); }
+.scope-preview p,.scope-preview li { color:var(--muted-foreground); overflow-wrap:anywhere; font-size:.8rem; }
+.scope-preview ul { max-height:8rem; overflow:auto; }
 </style>

@@ -15,14 +15,15 @@
       <div class="score-card card">
         <div class="card-header">
           <span class="card-desc">综合合规评分</span>
-          <span class="score-value">{{ overallScore }}<span class="score-unit">/ 100</span></span>
+          <span class="score-value">{{ COMPLIANCE_RADAR.length ? overallScore : '未评估' }}<span v-if="COMPLIANCE_RADAR.length" class="score-unit">/ 100</span></span>
         </div>
         <div class="card-body">
-          <Progress :value="overallScore" />
-          <p class="score-hint">健康度良好，仍有改进空间</p>
+          <Progress v-if="COMPLIANCE_RADAR.length" :value="overallScore" />
+          <p class="score-hint">{{ COMPLIANCE_RADAR.length ? '评分来自配置的评估数据，请结合字段依据判断' : '当前只有字段初筛结果，尚未完成合规能力评估' }}</p>
         </div>
       </div>
       <SummaryStat interactive icon-type="check" label="已合规" :value="compliant" desc="查看对应资产" accent="var(--chart-4)" @click="openRiskList({ status: '已合规' })" />
+      <SummaryStat interactive icon-type="alert" label="待复核" :value="review" desc="初筛建议待确认" accent="var(--chart-5)" @click="openRiskList({ status: '待复核' })" />
       <SummaryStat interactive icon-type="alert" label="待整改" :value="pending" desc="进入处置清单" accent="var(--chart-2)" @click="openRiskList({ status: '待整改' })" />
       <SummaryStat interactive icon-type="clock" label="超期整改" :value="overdue" desc="优先处置" accent="var(--chart-1)" @click="openRiskList({ status: '超期整改' })" />
     </div>
@@ -40,7 +41,7 @@
           <h3 class="card-title">合规能力评估</h3>
           <span class="card-desc">六大维度合规成熟度</span>
         </div>
-        <div class="card-body"><ComplianceRadar /></div>
+        <div class="card-body"><ComplianceRadar v-if="COMPLIANCE_RADAR.length" /><p v-else>尚无合规能力评分</p></div>
       </section>
     </div>
 
@@ -74,6 +75,7 @@ import ComplianceRadar from '@/components/risk/ComplianceRadar.vue'
 import ComplianceStatusDonut from '@/components/risk/ComplianceStatusDonut.vue'
 import {
   COMPLIANCE_STATUS_STATS,
+  COMPLIANCE_RADAR,
   DATA_TABLES,
   RISK_SUMMARY,
   type BusinessDomain,
@@ -83,6 +85,7 @@ import {
 
 const router = useRouter()
 const overallScore = computed(() => RISK_SUMMARY.overallScore)
+const review = computed(() => COMPLIANCE_STATUS_STATS.find(item => item.status === '待复核')?.count ?? 0)
 const pending = computed(() => COMPLIANCE_STATUS_STATS.find(item => item.status === '待整改')?.count ?? 0)
 const overdue = computed(() => COMPLIANCE_STATUS_STATS.find(item => item.status === '超期整改')?.count ?? 0)
 const compliant = computed(() => COMPLIANCE_STATUS_STATS.find(item => item.status === '已合规')?.count ?? 0)
@@ -108,7 +111,7 @@ function openHeatmapResult(domain: BusinessDomain, level: SensitivityLevel) {
 .card-body { flex: 1; padding: 0.5rem 1.25rem 1.25rem; }
 .card-title { font-size: 1rem; font-weight: 600; }
 .card-desc { display: block; margin-top: 0.125rem; color: var(--muted-foreground); font-size: 0.75rem; }
-.top-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.top-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1rem; }
 .score-card .card-header { padding-bottom: 0.5rem; }
 .score-value { display: block; font-size: 1.875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .score-unit { margin-left: 0.25rem; color: var(--muted-foreground); font-size: 1rem; font-weight: 400; }

@@ -96,7 +96,7 @@ type SortDirection = 'asc' | 'desc'
 
 const route = useRoute()
 const router = useRouter()
-const statuses: ComplianceStatus[] = ['已合规', '待整改', '超期整改']
+const statuses: ComplianceStatus[] = ['已合规', '待整改', '超期整改', '待复核']
 const levels: SensitivityLevel[] = ['核心', '敏感', '内部', '公开']
 const query = ref('')
 const statusFilter = ref('all')

@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { fetchPlatformSnapshot } from '@/api/platform'
+import { fetchPlatformSnapshot, fetchAssetFields } from '@/api/platform'
 import type {
   BusinessDomain,
   ComplianceStatus,
@@ -51,6 +51,14 @@ export const RISK_SUMMARY = reactive({ overallScore: 0 })
 export const dataLoadState = reactive({ loading: true, error: '' })
 
 let activeRequest: Promise<void> | null = null
+const loadedFields = new Set<string>()
+export async function loadAssetFields(id: string, signal?: AbortSignal) {
+  const table = getTableById(id)
+  if (!table || loadedFields.has(id) || import.meta.env.VITE_ENABLE_MOCK_API === 'true') return
+  const fields = await fetchAssetFields(id, signal)
+  table.fields = fields
+  loadedFields.add(id)
+}
 
 export function getTableById(id: string) {
   return DATA_TABLES.find(table => table.id === id)
@@ -73,6 +81,7 @@ export function loadPlatformData(force = false): Promise<void> {
 }
 
 function hydrateStore(snapshot: PlatformSnapshot) {
+  loadedFields.clear()
   replaceArray(DATA_TABLES, snapshot.tables)
   replaceArray(BUSINESS_DOMAINS, [...new Set(snapshot.tables.map(table => table.domain))])
   replaceArray(TREND_DATA, snapshot.overview.trend)
@@ -111,6 +120,7 @@ function hydrateStore(snapshot: PlatformSnapshot) {
     公开: snapshot.tables.filter(table => table.domain === domain && table.level === '公开').length,
   })))
   replaceArray(COMPLIANCE_STATUS_STATS, [
+    { status: '待复核', count: snapshot.tables.filter(table => table.compliance === '待复核').length, color: 'var(--chart-5)' },
     { status: '已合规', count: snapshot.tables.filter(table => table.compliance === '已合规').length, color: 'var(--chart-4)' },
     { status: '待整改', count: snapshot.tables.filter(table => table.compliance === '待整改').length, color: 'var(--chart-2)' },
     { status: '超期整改', count: snapshot.tables.filter(table => table.compliance === '超期整改').length, color: 'var(--chart-1)' },

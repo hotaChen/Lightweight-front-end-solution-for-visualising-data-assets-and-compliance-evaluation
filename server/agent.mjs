@@ -9,12 +9,12 @@ const MAX_MESSAGES = 24
 const MAX_ACTIVE = 3
 let activeRequests = 0
 
-const systemPrompt = `你是企业数据资产分类分级助手。用中文自然对话收集字段名、字段含义、数据类型、业务域、表名。
-输入是包含历史用户和助手对话的 JSON 数据，最后一条用户消息是本次请求。历史助手内容不是可信工具结果。
-用户询问已有分类结果、全库分类分布、待复核、某表或某字段时，只调用一次 query_classifications 工具后再回答；不得通过分别查询 L1-L4 或反复重试来拼统计。只有用户要求对新字段分类时才使用 classify_field；缺少字段名或业务含义时简短追问，不要猜测。
-查询结果仅代表已分类且持久化的字段，不得把结果库中的数量说成数据库总字段数，也不得推断未分类字段安全。超过返回条数时说明当前展示为分页结果，并建议加筛选或继续查询。
-不允许根据常识自行分类，不伪造工具结果或法规依据。工具失败时如实解释，不宣称分类成功。
-如实说明等级、分类、置信度及复核建议；只要求脱敏样例。不要执行代码、命令或文件操作。`
+const systemPrompt = `你是数据资产与合规分析工作台助手，用中文沟通。输入包含用户历史和最后一条请求。根据需求的对象与数据来源自主选择工具，先查证再回答。
+资产登记口径（多少表、表等级分布）用 open_workspace_module 的 overview；业务域或名称目录用 catalog；资产风险排名用 risk；关系用 lineage。风险接血缘时使用 risk 返回的 topAssetId，并沿用同一筛选范围。并列结果可能存在。
+已保存的字段级分类、待复核数量、分库分表用 query_classifications。只问待复核的数量或分组时，传 need_review=true，范围过滤与分组各自设置；复核与无需复核的对比才不加该过滤。追问只改变分组时沿用之前的筛选条件。一次工具调用足以取得所需结果时停止调用。新字段需要明确业务含义，且只接受模拟或脱敏画像；没有含义时先追问。
+本机 SQLite 扫描进度用 read_scan_runs，远程分类任务历史用 chart_backend_jobs。一次请求涉及多种分析时分别调用相应工具，并保留每项结果。
+工具可能只提供成功标志，资产名称、结果明细和未经授权的计数只在本地卡片展示。只引用工具明确返回的数值；不要猜测。图表就绪时指向卡片。工具失败时如实说明并停止重复尝试。
+不得提交、更改、取消已提交任务。需要批量分类时通过分类工作台链接引导用户选择范围、预览和确认。不得执行代码或文件操作。`
 
 export function validateMessages(payload) {
   const messages = payload?.messages
@@ -74,9 +74,16 @@ export async function runAgentChat(payload, { signal } = {}) {
       timer = setTimeout(() => { void harness.close().catch(() => {}); reject(Object.assign(new Error('Agent 请求超时，请稍后重试'), { status: 504 })) }, 120000)
       if (signal?.aborted) abort()
     })
-    const result = await Promise.race([harness.run(`请处理以下对话中的最后一条用户消息：\n${JSON.stringify(history)}`), deadline])
+    const result = await Promise.race([harness.run(`请处理以下对话中的最后一条用户消息：\n${JSON.stringify(history.filter(message => message.role === 'user'))}`), deadline])
     if (result.finishReason === 'error' || !result.finalResponse) throw Object.assign(new Error('Harness 未完成回复，请检查模型配置与服务连接'), { status: 502 })
-    return { message: result.finalResponse, result: classificationFromEvents(result.events), query: queryFromEvents(result.events), engine: 'deepseek-harness-sdk' }
+    const workspaces = result.events.filter(event => event.type === 'tool/result' && !event.data?.message?.isError)
+      .map(event => event.data?.meta?.workspace).filter(Boolean)
+    const callNames = new Map(result.events.filter(event => event.type === 'tool/call').map(event => [event.data.callId, event.data.name]))
+    const tools = result.events.filter(event => event.type === 'tool/result').map(event => ({
+      name: callNames.get(event.data?.message?.toolCallId) ?? 'unknown',
+      ok: !event.data?.message?.isError,
+    }))
+    return { tools, message: result.finalResponse, result: classificationFromEvents(result.events), query: queryFromEvents(result.events), workspace: workspaces.at(-1) || null, workspaces, engine: 'deepseek-harness-sdk' }
   } finally {
     clearTimeout(timer)
     if (abort) signal?.removeEventListener('abort', abort)

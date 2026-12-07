@@ -18,11 +18,12 @@
 import { computed } from 'vue'
 import { SENSITIVITY_META, type SensitivityLevel, type ComplianceStatus } from '@/data'
 
-const props = defineProps<
-  | { badgeType: 'level'; level: SensitivityLevel }
-  | { badgeType: 'compliance'; status: ComplianceStatus }
-  | { badgeType: 'risk'; score: number }
->()
+const props = withDefaults(defineProps<{
+  badgeType: 'level' | 'compliance' | 'risk'
+  level?: SensitivityLevel
+  status?: ComplianceStatus
+  score?: number
+}>(), { level: '内部', status: '待复核', score: 0 })
 
 const levelClasses: Record<SensitivityLevel, string> = {
   核心: 'level--core',
@@ -32,6 +33,7 @@ const levelClasses: Record<SensitivityLevel, string> = {
 }
 
 const complianceClasses: Record<ComplianceStatus, string> = {
+  待复核: 'comp--warn',
   已合规: 'comp--ok',
   待整改: 'comp--warn',
   超期整改: 'comp--overdue',

@@ -48,7 +48,7 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="t in rows" :key="t.id" class="table-row group">
+          <tr v-for="t in pageRows" :key="t.id" class="table-row group">
             <td class="pl-4">
               <router-link :to="`/catalog/${t.id}`" class="table-link">
                 <span class="table-name">{{ t.cnName }}</span>
@@ -76,12 +76,16 @@
         </tbody>
       </table>
     </div>
-    <p class="table-footer">共 {{ rows.length }} 张数据表 · 点击任意行查看字段详情</p>
+    <div class="table-footer">共 {{ rows.length }} 张数据表 · 每页 25 张
+      <button :disabled="page === 1" @click="page--">上一页</button>
+      <span>{{ page }} / {{ pageCount }}</span>
+      <button :disabled="page >= pageCount" @click="page++">下一页</button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Badges from '@/components/Badges.vue'
 import { DATA_TABLES, BUSINESS_DOMAINS, type SensitivityLevel, type DataCategory } from '@/data'
@@ -95,6 +99,10 @@ const domain = ref('all')
 const level = ref('all')
 const category = ref('all')
 const sortDesc = ref(true)
+const page = ref(1)
+const pageCount = computed(() => Math.max(1, Math.ceil(rows.value.length / 25)))
+const pageRows = computed(() => rows.value.slice((page.value - 1) * 25, page.value * 25))
+watch([query,domain,level,category,sortDesc], () => { page.value = 1 })
 
 onMounted(() => {
   if (route.query.category) {
@@ -113,6 +121,7 @@ const rows = computed(() => {
   })
   return filtered.sort((a, b) => sortDesc.value ? b.riskScore - a.riskScore : a.riskScore - b.riskScore)
 })
+watch(pageCount, count => { page.value = Math.min(page.value, count) })
 
 function riskColor(score: number) {
   return score >= 80 ? 'var(--chart-1)' : score >= 60 ? 'var(--chart-2)' : 'var(--chart-4)'
@@ -274,6 +283,7 @@ tr:hover .chevron-link { opacity: 1; }
 }
 
 .table-footer {
+  display: flex; align-items: center; gap: 1rem;
   font-size: 0.75rem;
   color: var(--muted-foreground);
 }

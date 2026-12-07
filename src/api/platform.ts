@@ -12,10 +12,15 @@ import type {
 
 const LEVELS = new Set<SensitivityLevel>(['核心', '敏感', '内部', '公开'])
 const CATEGORIES = new Set<DataCategory>(['个人信息', '财务数据', '业务数据', '公开数据'])
-const STATUSES = new Set<ComplianceStatus>(['已合规', '待整改', '超期整改'])
+const STATUSES = new Set<ComplianceStatus>(['已合规', '待整改', '超期整改', '待复核'])
 
 export async function fetchPlatformSnapshot(signal?: AbortSignal): Promise<PlatformSnapshot> {
-  return parsePlatformSnapshot(await apiGet<unknown>('/platform', signal))
+  return parsePlatformSnapshot(await apiGet<unknown>(import.meta.env.VITE_ENABLE_MOCK_API === 'true' ? '/platform' : '/platform?fields=none', signal))
+}
+
+export async function fetchAssetFields(id: string, signal?: AbortSignal): Promise<FieldInfo[]> {
+  const fields = await apiGet<unknown>(`/assets/${encodeURIComponent(id)}/fields`, signal)
+  return asArray(fields, 'fields').map((field, i) => parseField(field, `fields[${i}]`))
 }
 
 function parsePlatformSnapshot(value: unknown): PlatformSnapshot {
@@ -73,6 +78,13 @@ function parseField(value: unknown, path: string): FieldInfo {
     category: enumValue(item.category, `${path}.category`, CATEGORIES),
     level: enumValue(item.level, `${path}.level`, LEVELS),
     regulation: asString(item.regulation, `${path}.regulation`),
+    ...(typeof item.needReview === 'boolean' ? {
+      needReview: item.needReview,
+      candidates: stringArray(item.candidates, `${path}.candidates`),
+      confidence: boundedNumber(item.confidence, `${path}.confidence`, 0, 1),
+      reason: asString(item.reason, `${path}.reason`),
+      decisionPath: asString(item.decisionPath, `${path}.decisionPath`),
+    } : {}),
   }
 }
 

@@ -1,9 +1,14 @@
 export type SensitivityLevel = '核心' | '敏感' | '内部' | '公开'
 export type DataCategory = '个人信息' | '财务数据' | '业务数据' | '公开数据'
-export type ComplianceStatus = '已合规' | '待整改' | '超期整改'
+export type ComplianceStatus = '已合规' | '待整改' | '超期整改' | '待复核'
 export type BusinessDomain = string
 
 export interface FieldInfo {
+  needReview?: boolean
+  candidates?: string[]
+  confidence?: number
+  reason?: string
+  decisionPath?: string
   name: string
   desc: string
   type: string

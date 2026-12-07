@@ -1,6 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { spawn } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -10,22 +10,13 @@ const mockPath = resolve(projectRoot, 'mock/platform.json')
 
 export async function runSql(sql, json = false) {
   await mkdir(dirname(databasePath), { recursive: true })
-  const args = json ? ['-json', databasePath] : [databasePath]
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn('sqlite3', args)
-    const outputChunks = []
-    const errorChunks = []
-    child.stdout.on('data', chunk => outputChunks.push(chunk))
-    child.stderr.on('data', chunk => errorChunks.push(chunk))
-    child.on('error', error => reject(new Error(`无法启动 sqlite3：${error.message}`)))
-    child.on('close', code => {
-      const output = Buffer.concat(outputChunks).toString('utf8')
-      const errorOutput = Buffer.concat(errorChunks).toString('utf8')
-      if (code !== 0) reject(new Error(errorOutput.trim() || `sqlite3 退出码 ${code}`))
-      else resolvePromise(output)
-    })
-    child.stdin.end(sql)
-  })
+  const db = new DatabaseSync(databasePath)
+  try {
+    db.exec('PRAGMA busy_timeout=5000')
+    if (json) return JSON.stringify(db.prepare(sql).all())
+    db.exec(sql)
+    return ''
+  } finally { db.close() }
 }
 
 export async function queryRows(sql) {

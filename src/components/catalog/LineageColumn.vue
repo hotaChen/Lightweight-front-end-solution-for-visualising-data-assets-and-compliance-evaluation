@@ -2,7 +2,7 @@
   <div class="lineage-col">
     <span class="lineage-col-title">{{ title }}</span>
     <div v-if="tables.length === 0" class="lineage-empty">
-      {{ dir === 'from' ? '无上游（源头表）' : '无下游（末端表）' }}
+      {{ dir === 'from' ? '尚未登记上游关系' : '尚未登记下游关系' }}
     </div>
     <router-link
       v-for="t in tables"

@@ -1,0 +1,13 @@
+{"name":"资产总数","questions":["手头登记了多少数据资产？"],"tools":[{"name":"open_workspace_module","ok":true}],"modules":["overview"],"pass":true}
+{"name":"等级分布","questions":["每个敏感等级下各有多少张表？画个图。"],"tools":[{"name":"open_workspace_module","ok":true}],"modules":["overview"],"pass":true}
+{"name":"风险","questions":["哪张表的风险分最高？"],"tools":[{"name":"open_workspace_module","ok":true}],"modules":["risk"],"pass":true}
+{"name":"风险接血缘","questions":["先找出风险分最高的资产，再画出它和上下游的关系，两项结果都保留。"],"tools":[{"name":"open_workspace_module","ok":true},{"name":"open_workspace_module","ok":true}],"modules":["risk","lineage"],"pass":true}
+{"name":"待复核","questions":["帮我看看已保存的分类记录里，要人工过一遍的字段有多少？"],"tools":[{"name":"query_classifications","ok":true}],"modules":[],"filters":{"need_review":"true"},"group":"review","pass":true}
+{"name":"多轮追问","questions":["帮我看看已保存的分类记录里，要人工过一遍的字段有多少？","把刚才的范围按数据库再拆开看。"],"tools":[{"name":"query_classifications","ok":true}],"modules":[],"filters":{"need_review":"true"},"group":"database","pass":true}
+{"name":"本地扫描状态","questions":["最近一次数据库扫描跑完了吗？"],"tools":[{"name":"read_scan_runs","ok":true}],"modules":["database"],"pass":true}
+{"name":"远端任务语义","questions":["交给远程分类 Agent 的任务，有多少已经跑完、多少还在跑？"],"tools":[{"name":"chart_backend_jobs","ok":true}],"modules":["bff"],"pass":true}
+{"name":"资产目录","questions":["把名称带 synthetic 的登记表找给我。"],"tools":[{"name":"open_workspace_module","ok":true}],"modules":["catalog"],"pass":true}
+{"name":"手工入口","questions":["请带我去人工发起扫描的地方，先看页面。"],"tools":[{"name":"open_workspace_module","ok":true}],"modules":["database"],"pass":true}
+{"name":"新字段","questions":["帮我给模拟字段 sample_count 分级，它统计公开展馆每天的访客总数。"],"tools":[{"name":"classify_field","ok":true}],"modules":[],"pass":true}
+{"name":"信息不足","questions":["帮我分级，只有一个代号 x，无业务说明。"],"tools":[],"modules":[],"pass":true}
+{"name":"读取失败","questions":["把已保存的字段分级统计拉出来。"],"tools":[{"name":"query_classifications","ok":false}],"modules":[],"pass":true}

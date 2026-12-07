@@ -9,7 +9,7 @@
         <span>敏感等级</span>
         <Select v-model="levelFilter" :options="levelOptions" />
       </label>
-      <span class="filter-result">显示 {{ visibleTables.length }} / {{ DATA_TABLES.length }} 个节点</span>
+      <span class="filter-result">显示 {{ visibleTables.length }} / {{ filteredTables.length }} 个匹配节点 · 已登记关系及选中资产 · 最多 100 个</span>
       <button class="reset-button" type="button" title="恢复初始布局和缩放" @click="resetView">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="M3 12a9 9 0 1 0 3-6.7" />
@@ -60,13 +60,13 @@
               <Badges badge-type="level" :level="field.level" />
             </li>
           </ul>
-          <p v-else class="field-empty">暂无核心或敏感字段</p>
+          <p v-else class="field-empty">{{ selectedNode.fields.length ? '暂无核心或敏感字段' : '进入完整详情加载字段' }}</p>
         </div>
 
         <hr class="sep" />
 
-        <RelList title="上游来源" :tables="selectedUpstream" @select="selectRelated" empty="源头表（无上游）" />
-        <RelList title="下游流向" :tables="selectedDownstream" @select="selectRelated" empty="末端表（无下游）" />
+        <RelList title="上游来源" :tables="selectedUpstream" @select="selectRelated" empty="尚未登记上游关系" />
+        <RelList title="下游流向" :tables="selectedDownstream" @select="selectRelated" empty="尚未登记下游关系" />
 
         <router-link :to="detailLink" class="detail-btn">
           查看完整详情
@@ -101,7 +101,7 @@ const router = useRouter()
 const graphContainer = ref<HTMLElement>()
 const initialId = typeof route.query.id === 'string' && getTableById(route.query.id)
   ? route.query.id
-  : DATA_TABLES[0].id
+  : DATA_TABLES[0]?.id || ''
 const selectedId = ref(initialId)
 const domainFilter = ref('all')
 const levelFilter = ref('all')
@@ -118,11 +118,21 @@ const levelOptions = [
   ...(['核心', '敏感', '内部', '公开'] as SensitivityLevel[]).map(value => ({ value, label: value })),
 ]
 
-const visibleTables = computed(() => DATA_TABLES.filter(table => {
+const filteredTables = computed(() => DATA_TABLES.filter(table => {
   const matchesDomain = domainFilter.value === 'all' || table.domain === domainFilter.value
   const matchesLevel = levelFilter.value === 'all' || table.level === levelFilter.value
   return matchesDomain && matchesLevel
 }))
+const visibleTables = computed(() => {
+  const matches = filteredTables.value
+  const focus = matches.find(t => t.id === selectedId.value)
+  const connected = matches.filter(t => t.upstream.length || t.downstream.length)
+  const candidates = focus ? [focus, ...connected.filter(t => t.id !== focus.id)] : connected.length ? connected : matches.slice(0,1)
+  if (candidates.length <= 100) return candidates
+  if (!focus) return candidates.slice(0, 100)
+  const related = new Set([focus.id, ...focus.upstream, ...focus.downstream])
+  return [focus, ...candidates.filter(t => t.id !== focus.id && related.has(t.id)), ...candidates.filter(t => !related.has(t.id))].slice(0, 100)
+})
 const selectedNode = computed(() => getTableById(selectedId.value) ?? null)
 const selectedUpstream = computed(() => selectedNode.value?.upstream.map(getTableById).filter(Boolean) as DataTable[] ?? [])
 const selectedDownstream = computed(() => selectedNode.value?.downstream.map(getTableById).filter(Boolean) as DataTable[] ?? [])
@@ -227,6 +237,7 @@ async function selectNode(id: string, focus = false) {
   ensureVisible(id)
   selectedId.value = id
   await nextTick()
+  await renderGraph(false)
   await highlightSelection(focus)
 }
 

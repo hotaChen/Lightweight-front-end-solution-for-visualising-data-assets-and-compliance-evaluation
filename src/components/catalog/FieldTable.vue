@@ -31,7 +31,7 @@
           <th>数据类型</th>
           <th>分类</th>
           <th>等级</th>
-          <th>依据法规</th>
+          <th>判断依据</th>
         </tr>
       </thead>
       <tbody>

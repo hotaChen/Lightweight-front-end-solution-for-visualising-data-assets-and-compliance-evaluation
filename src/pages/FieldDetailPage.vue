@@ -70,12 +70,14 @@
         <div class="field-section-header">
           <div>
             <h2 class="section-title">字段分类分级与详情</h2>
-            <p>选择字段查看分类分级、合规依据和跨资产同名字段位置。</p>
+            <p>选择字段查看分类分级建议、初筛依据和复核状态。</p>
           </div>
           <span>{{ table.fields.length }} 条已展开字段</span>
         </div>
 
-        <div class="field-workspace">
+        <p v-if="fieldError" role="alert">{{ fieldError }} <button @click="reloadFields">重试</button></p>
+        <p v-if="fieldsLoading" role="status">正在读取字段详情…</p>
+        <div v-else class="field-workspace">
           <FieldTable
             :fields="table.fields"
             :selected-name="selectedField?.name"
@@ -92,12 +94,18 @@
             </div>
 
             <p class="field-description">{{ selectedField.desc }}</p>
+            <div v-if="selectedField.needReview" class="review-notice">
+              <strong>待人工复核 · 规则初筛</strong>
+              <p>候选类别：{{ selectedField.candidates?.join('、') || '证据不足' }}</p>
+              <p>{{ selectedField.reason }}</p>
+              <small>置信度为规则常量，不代表经校准的准确率。{{ selectedField.decisionPath }}</small>
+            </div>
 
             <dl class="field-meta">
               <div><dt>数据类型</dt><dd class="mono">{{ selectedField.type }}</dd></div>
               <div><dt>数据分类</dt><dd>{{ selectedField.category }}</dd></div>
               <div><dt>敏感等级</dt><dd>{{ selectedField.level }}</dd></div>
-              <div><dt>依据法规</dt><dd>{{ selectedField.regulation }}</dd></div>
+              <div><dt>判断依据</dt><dd>{{ selectedField.regulation }}</dd></div>
             </dl>
 
             <div class="context-section">
@@ -111,7 +119,7 @@
             </div>
 
             <div class="context-section">
-              <h4>其他资产中的同名字段</h4>
+              <h4>已加载资产中的同名字段</h4>
               <ul v-if="sameNameLocations.length" class="same-name-list">
                 <li v-for="location in sameNameLocations" :key="location.table.id">
                   <router-link :to="{ path: `/catalog/${location.table.id}`, query: { from: 'catalog', field: selectedField.name } }">
@@ -120,7 +128,7 @@
                   </router-link>
                 </li>
               </ul>
-              <p v-else class="same-name-empty">其他资产中未发现同名字段</p>
+              <p v-else class="same-name-empty">已加载字段中未发现；数据库扫描页可按字段名查询全部初筛结果。</p>
             </div>
           </aside>
         </div>
@@ -130,18 +138,33 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import Badges from '@/components/Badges.vue'
 import FieldTable from '@/components/catalog/FieldTable.vue'
 import LineageColumn from '@/components/catalog/LineageColumn.vue'
 import MetaItem from '@/components/catalog/MetaItem.vue'
-import { DATA_TABLES, getTableById, type DataTable, type FieldInfo } from '@/data'
+import { DATA_TABLES, getTableById, loadAssetFields, type DataTable, type FieldInfo } from '@/data'
 
 const route = useRoute()
 const router = useRouter()
 const table = computed(() => getTableById(route.params.id as string))
+const fieldsLoading = ref(false)
+const fieldError = ref('')
+let fieldController: AbortController | undefined
+async function reloadFields() {
+  fieldController?.abort()
+  const controller = new AbortController()
+  fieldController = controller
+  fieldsLoading.value = true
+  fieldError.value = ''
+  try { await loadAssetFields(String(route.params.id), controller.signal) }
+  catch (error) { if (!controller.signal.aborted) fieldError.value = error instanceof Error ? error.message : '读取字段失败' }
+  finally { if (!controller.signal.aborted) fieldsLoading.value = false }
+}
+watch(() => route.params.id, reloadFields, { immediate: true })
+onUnmounted(() => fieldController?.abort())
 const sourceKey = computed(() => route.query.from === 'risk' ? 'risk' : route.query.from === 'lineage' ? 'lineage' : 'catalog')
 const sourceLabel = computed(() => sourceKey.value === 'risk' ? '风险处置' : sourceKey.value === 'lineage' ? '数据血缘关系图' : '数据资产目录')
 const sourcePath = computed(() => sourceKey.value === 'risk'
@@ -179,6 +202,7 @@ function selectField(field: FieldInfo) {
   flex-direction: column;
   gap: 1.5rem;
 }
+.review-notice { padding: .8rem; background: #fffbeb; color: #92400e; border: 1px solid #fde68a; border-radius: .5rem; font-size: .8rem; line-height: 1.6; }
 .empty { text-align: center; color: var(--muted-foreground); padding: 3rem 0; }
 
 .detail-header { display: flex; flex-direction: column; gap: 1rem; }

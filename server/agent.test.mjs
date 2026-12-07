@@ -41,7 +41,7 @@ test('real official SDK subprocess calls the RAG plugin and returns trusted meta
     }
     if (request.url?.endsWith('/messages')) {
       requests.push(body)
-      try { assert.deepEqual(body.tools.map(tool => tool.name).sort(), ['classify_field', 'query_classifications']) } catch (error) {
+      try { assert.deepEqual(body.tools.map(tool => tool.name).sort(), ['chart_backend_jobs', 'classify_field', 'open_workspace_module', 'query_classifications', 'read_scan_runs']) } catch (error) {
         handlerFailure = error
         sendStream(response, { type: 'text', text: '测试工具列表不匹配' }, 'end_turn')
         return
@@ -62,6 +62,9 @@ test('real official SDK subprocess calls the RAG plugin and returns trusted meta
     const reply = await runAgentChat({ messages: [{ role: 'user', content: 'mobile 是客户联系方式，请分类。' }] })
     if (handlerFailure) throw handlerFailure
     assert.equal(reply.engine, 'deepseek-harness-sdk')
+    assert.deepEqual(reply.tools, [{ name: 'classify_field', ok: true }])
+    const toolResult = requests.at(-1).messages.flatMap(message => message.content).find(block => block.type === 'tool_result')
+    assert.doesNotMatch(JSON.stringify(toolResult), /mobile|测试依据/)
     assert.equal(reply.message, '已完成 mobile 分类，请人工复核。')
     assert.deepEqual(reply.result, result)
     assert.equal(ragCalls, 1)

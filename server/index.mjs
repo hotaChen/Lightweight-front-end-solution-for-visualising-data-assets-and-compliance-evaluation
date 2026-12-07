@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { initializeDatabase, queryRows } from './db.mjs'
 import { runAgentChat } from './agent.mjs'
+import { workspaceModule, backendJobsChart, backendServiceStatus } from './workspace.mjs'
 
 const port = Number(process.env.API_PORT || 8787)
 
@@ -55,6 +56,17 @@ async function platformSnapshot() {
 }
 
 const server = createServer(async (request, response) => {
+  const path = new URL(request.url || '/', 'http://localhost').pathname
+  if (request.method === 'GET' && path === '/api/services/bff') {
+    sendJson(response, 200, await backendServiceStatus())
+    return
+  }
+  if (request.method === 'GET' && path.startsWith('/api/workspace/')) {
+    const name = path.slice('/api/workspace/'.length)
+    try { sendJson(response, 200, await (name === 'jobs' ? backendJobsChart() : workspaceModule(name))) }
+    catch (error) { sendJson(response, error.status || 502, { message: error.message }) }
+    return
+  }
   if (request.method === 'OPTIONS') { response.writeHead(204, { 'Access-Control-Allow-Origin': process.env.CORS_ORIGIN || '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Accept' }); response.end(); return }
   if (request.method === 'GET' && new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`).pathname === '/api/platform') {
     try { sendJson(response, 200, await platformSnapshot()) } catch (error) { sendJson(response, 500, { message: error instanceof Error ? error.message : '数据库查询失败' }) }
@@ -72,4 +84,4 @@ const server = createServer(async (request, response) => {
   sendJson(response, 404, { message: 'Not Found' })
 })
 
-initializeDatabase().then(() => server.listen(port, () => console.log(`数据 API 已启动：http://localhost:${port}/api/platform`))).catch(error => { console.error(error); process.exitCode = 1 })
+initializeDatabase().then(() => server.listen(port, process.env.API_HOST || '127.0.0.1', () => console.log(`数据 API 已启动：http://localhost:${port}/api/platform`))).catch(error => { console.error(error); process.exitCode = 1 })

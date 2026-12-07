@@ -142,14 +142,27 @@ export function classifyField(profile: FieldProfile, signal?: AbortSignal) {
 }
 
 export interface AgentMessage { role: 'user' | 'assistant'; content: string }
+export interface WorkspaceChart { title: string; source: string; note?: string; topAsset?: { id: string; name: string; score: number }; rows: { label: string; value: number }[]; total?: number; fieldTotal?: number; ranking?: { label: string; value: number }[]; topTies?: number; lineage?: { center: string; upstream: string[]; downstream: string[] } }
+export type WorkspaceResult = Partial<WorkspaceChart> & { module?: string; href?: string }
 export interface AgentChatResponse {
   message: string
+  tools?: { name: string; ok: boolean }[]
+  workspace?: WorkspaceResult | null
+  workspaces?: WorkspaceResult[]
   result?: ClassificationResult | null
-  query?: { rows: ClassificationResultRow[]; total: number; returned: number; truncated: boolean; by_level: Record<string, number>; by_category: Record<string, number>; by_review: Record<string, number>; by_table: Record<string, number>; filters: Record<string, string> } | null
+  query?: { rows: ClassificationResultRow[]; total: number; returned: number; truncated: boolean; by_level: Record<string, number>; by_category: Record<string, number>; by_review: Record<string, number>; by_table: Record<string, number>; by_database: Record<string, number>; group_by: 'level' | 'category' | 'database' | 'table' | 'review'; filters: Record<string, string> } | null
 }
 
 export function agentChat(messages: AgentMessage[], signal?: AbortSignal) {
   return platformRequest<AgentChatResponse>('/agent/chat', { method: 'POST', body: { messages }, signal })
+}
+
+export function getBffState() {
+  return platformRequest<{ state: string }>('/services/bff')
+}
+
+export function getWorkspaceModule(name: string) {
+  return platformRequest<WorkspaceResult>(`/workspace/${encodeURIComponent(name)}`, { method: 'GET' })
 }
 
 export function runPipeline(payload: PipelineRequest, signal?: AbortSignal) {

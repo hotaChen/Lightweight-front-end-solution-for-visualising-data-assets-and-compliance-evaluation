@@ -6,10 +6,14 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     {
+      path: '/database',
+      name: 'database',
+      component: () => import('@/pages/DatabasePage.vue'),
+      meta: { title: '数据库扫描', requiresPlatformData: false },
+    },
+    {
       path: '/',
-      name: 'assistant',
-      component: () => import('@/pages/RagPage.vue'),
-      meta: { title: '分类分级助手', requiresPlatformData: false },
+      redirect: { name: 'rag' },
     },
     {
       path: '/overview',
@@ -49,9 +53,10 @@ const router = createRouter({
     },
     {
       path: '/rag',
+      alias: '/assistant',
       name: 'rag',
       component: () => import('@/pages/RagPage.vue'),
-      meta: { title: '分类分级助手', requiresPlatformData: false },
+      meta: { title: 'DeepSeek Harness 工作台', requiresPlatformData: false },
     },
     {
       path: '/evaluation',

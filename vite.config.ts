@@ -36,9 +36,13 @@ export default defineConfig(({ mode }) => {
   return {
     base: env.VITE_BASE || '/',
     plugins: [vue(), ...(enableMockApi ? [mockPlatformApi()] : [])],
+    optimizeDeps: { entries: ['index.html'] },
     server: {
       proxy: {
-        '/api': 'http://localhost:8787',
+        ...(env.DATABASE_SCAN_PROXY_TARGET ? {
+          '^/api/(platform|source|scans|assessments|assets)(?:[/?]|$)': env.DATABASE_SCAN_PROXY_TARGET,
+        } : {}),
+        '/api': env.VITE_PLATFORM_PROXY_TARGET || `http://127.0.0.1:${env.API_PORT || 8787}`,
         '/rag-api': {
           target: env.VITE_RAG_PROXY_TARGET || 'http://127.0.0.1:8000',
           changeOrigin: true,
